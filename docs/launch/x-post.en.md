@@ -2,7 +2,7 @@
 
 Your next run has a pepper trail. 🌶️
 
-Open HABAFARM RUN in Telegram and follow your real-world route. Collect peppers along the way, climb the leaderboard, and invite friends to run. Start with 10 of every pepper.
+Open ChiliRun in Telegram and race through real streets. Collect peppers along the way, climb the leaderboard, and invite friends to run. Start with 10 of every pepper.
 
 https://t.me/chilirun_bot?start=run
 

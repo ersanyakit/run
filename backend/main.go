@@ -82,7 +82,7 @@ func main() {
 		defer stop()
 		_ = app.ShutdownWithContext(shutdown)
 	}()
-	log.Printf("HABAFARM Run listening on %s", strings.TrimSpace(addr))
+	log.Printf("ChiliRun listening on %s", strings.TrimSpace(addr))
 	if err := app.Listen(addr); err != nil {
 		log.Fatal(err)
 	}

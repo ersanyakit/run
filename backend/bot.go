@@ -43,9 +43,9 @@ func (s *service) webhook(c fiber.Ctx) error {
 	}
 	payload := fiber.Map{
 		"chat_id": update.Message.Chat.ID,
-		"text":    "HABAFARM RUN · Real-world pepper runs",
+		"text":    "ChiliRun · Run the streets, collect peppers and challenge your friends!",
 		"reply_markup": fiber.Map{"inline_keyboard": [][]fiber.Map{{
-			{"text": "Open the run", "web_app": fiber.Map{"url": target}},
+			{"text": "Open ChiliRun", "web_app": fiber.Map{"url": target}},
 		}}},
 	}
 	data, err := json.Marshal(payload)

@@ -12,7 +12,7 @@
 .telegram-content { position: relative; width: min(100%, 580px); margin: 0 auto; padding: var(--top) max(14px,var(--right)) calc(100px + var(--bottom)) max(14px,var(--left)); }
 .telegram-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 17px 2px; }
 .telegram-brand, .telegram-identity { display: flex; align-items: center; gap: 8px; font-weight: 750; }
-.telegram-brand { white-space: nowrap; font-size: 13px; letter-spacing: .1em; color: #ffdd9d; }
+.telegram-brand { white-space: nowrap; font-size: 21px; font-weight: 900; font-style: italic; letter-spacing: -.05em; color: #ffdd9d; }
 .telegram-brand em { font-style: normal; color: #f78149; }
 .telegram-identity { min-width: 0; font-size: 13px; }
 .telegram-identity span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -102,7 +102,40 @@
 .telegram-run-hud .telegram-audio { background: #251b12ee; width: 40px; height: 40px; }
 .telegram-run-hud .telegram-stop { margin-left: 0; }
 .telegram-audio { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid #765535; border-radius: 50%; color: #ffca8d; cursor: pointer; }
-.telegram-header .telegram-audio { margin-left: auto; }
+.telegram-credits-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-left: auto;
+  min-width: 62px;
+  min-height: 36px;
+  border: 1px solid #765535;
+  border-radius: 18px;
+  color: #ffca8d;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+.telegram-credits a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  border-top: 1px solid #594431;
+  color: #ffd19f;
+  font-size: 14px;
+}
+.telegram-credits a svg { flex: none; }
+@media (max-width: 365px) {
+  .telegram-header { gap: 6px; }
+  .telegram-identity span:last-child { display: none; }
+}
+@media (max-width: 350px) {
+  .telegram-brand { font-size: 19px; gap: 4px; }
+  .telegram-brand svg { display: none; }
+}
 .telegram-referrals { display: grid; list-style: none; padding: 0; gap: 6px; margin: 0 0 14px; }
 .telegram-referrals li { display: flex; align-items: center; padding: 7px; gap: 8px; border-radius: 8px; background: #1b1811; }
 .telegram-referrals li > span:last-child { margin-left: auto; color: #ffc988; white-space: nowrap; font-size: 12px; }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CircleUserRound, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone, ArrowUp, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, CircleUserRound, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone, ArrowUp, RotateCcw } from 'lucide-react';
 import valley from '../assets/images/landing/pepper-valley.avif';
 import { getFruitBadge } from '../game/cropArt';
 import { PepperVariety, PEPPERS } from '../game/peppers';
@@ -11,7 +11,7 @@ import { runHaptic, runSound, setRunSound, unlockRunSound } from './sound';
 import { useRunner } from './useRunner';
 import './runner.css';
 
-type Screen = 'home' | 'run' | 'peppers' | 'rank' | 'invite';
+type Screen = 'home' | 'run' | 'peppers' | 'rank' | 'invite' | 'credits';
 const formatDistance = (mm: number) => new Intl.NumberFormat('en', {maximumFractionDigits:0}).format(mm / 1000) + ' m';
 const pepperKinds = Object.values(PepperVariety);
 
@@ -75,6 +75,7 @@ export default function TelegramRunner() {
   const [status, setStatus] = useState('Signing in to Telegram…');
   const [notice, setNotice] = useState('');
   const [screen, setScreen] = useState<Screen>('home');
+  const previousScreen = useRef<Screen>('home');
   const [course, setCourse] = useState<Course>();
   const [courseNote, setCourseNote] = useState('');
   const startEpoch = useRef(0);
@@ -123,7 +124,19 @@ export default function TelegramRunner() {
       setStatus(error instanceof Error ? error.message : 'Unable to sign in with Telegram.');
     }
   }, []);
-  useEffect(() => { void signIn(); }, [signIn]);
+  useEffect(() => {
+    const splash = document.getElementById('chili-splash');
+    let active = true;
+    let timer: number | undefined;
+    void signIn().finally(() => {
+      if (!active || !splash) return;
+      timer = window.setTimeout(() => {
+        splash.dataset.ready = 'true';
+        timer = window.setTimeout(() => splash.remove(), 240);
+      }, Math.max(0, 1150 - performance.now()));
+    });
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [signIn]);
 
   const reloadProfile = useCallback(() => {
     if (!token) return;
@@ -389,13 +402,39 @@ export default function TelegramRunner() {
   return <main className="telegram-shell" data-screen={screen} style={{ '--runner-backdrop': `url("${valley}")` } as React.CSSProperties}>
     <div className="telegram-content">
       <header className="telegram-header">
-        <div className="telegram-brand"><Footprints size={19} /> HABAFARM <em>RUN</em></div>
+        <div className="telegram-brand"><Footprints size={19} /> <span>Chili<em>Run</em></span></div>
+        <button type="button" className="telegram-credits-toggle" onClick={() => {
+          if (screen === 'credits') open(previousScreen.current);
+          else {
+            previousScreen.current = screen;
+            open('credits');
+          }
+          window.scrollTo(0, 0);
+        }}>
+          {screen === 'credits' ? <><ArrowLeft size={15} /> Back</> : 'Credits'}
+        </button>
         {audioButton}
         {profile && <div className="telegram-identity"><Avatar player={profile.player} /><span>{profile.player.name}</span></div>}
       </header>
 
-      {!profile && <section className="telegram-card telegram-entry">
-        <p className="telegram-kicker">The pepper trail</p>
+      {screen === 'credits' && <section className="telegram-card telegram-credits">
+        <p className="telegram-kicker">ChiliRun</p>
+        <h1>Credits</h1>
+        <h2>Maps &amp; streets</h2>
+        {[
+          ['© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'],
+          ['© OpenMapTiles', 'https://openmaptiles.org/'],
+          ['OpenFreeMap', 'https://openfreemap.org/'],
+          ['MapLibre GL JS', 'https://maplibre.org/maplibre-gl-js/'],
+        ].map(([label, url]) => (
+          <a key={url} href={url} target="_blank" rel="noreferrer">
+            {label}<ExternalLink size={16} aria-hidden="true" />
+          </a>
+        ))}
+      </section>}
+
+      {!profile && screen !== 'credits' && <section className="telegram-card telegram-entry">
+        <p className="telegram-kicker">ChiliRun</p>
         <h1>Ready to run?</h1>
         <p role="status">{status}</p>
         <a className="telegram-primary" href="https://t.me/chilirun_bot?start=run"><Send size={17} /> Open in Telegram</a>
@@ -406,7 +445,7 @@ export default function TelegramRunner() {
 
       {profile && screen === 'home' && <>
         <section className="telegram-card telegram-home">
-          <p className="telegram-kicker">The pepper trail</p>
+          <p className="telegram-kicker">ChiliRun</p>
           <h1>Your streets.<br /><em>Your run.</em></h1>
           <p className="telegram-welcome">Run your neighborhood. Collect peppers along the way.</p>
         <div className="telegram-stats">
@@ -473,7 +512,7 @@ export default function TelegramRunner() {
         <p className="telegram-kicker">Run with friends</p>
         <h1>Pepper Invite</h1>
         <p>{profile.referrals} joined · 100 peppers per referral</p>
-        <button className="telegram-secondary" onClick={() => void share(profile.referralLink, 'Join me in HABAFARM RUN!')}><Send size={17} /> Share my referral link</button>
+        <button className="telegram-secondary" onClick={() => void share(profile.referralLink, 'Join me in ChiliRun!')}><Send size={17} /> Share my referral link</button>
         <h2>My referrals</h2>
         {profile.referredPlayers?.length ? <ul className="telegram-referrals">
           {profile.referredPlayers.map(person => <li key={person.id}><Avatar player={person} /><strong>{person.name}</strong><span>+100 peppers</span></li>)}
@@ -494,7 +533,7 @@ export default function TelegramRunner() {
             disabled={sending || !variety || !profile.peppers[variety]}>
             <Gift size={18} /> {sending ? 'Creating invite…' : variety ? 'Send ' + PEPPERS[variety].name : 'Choose a pepper'}
           </button>
-          {packetLink && <button className="telegram-secondary" onClick={() => void share(packetLink, 'I sent you a pepper in HABAFARM RUN 🌶️')}><Send size={17} /> Share Pepper Invite</button>}
+          {packetLink && <button className="telegram-secondary" onClick={() => void share(packetLink, 'I sent you a pepper in ChiliRun 🌶️')}><Send size={17} /> Share Pepper Invite</button>}
         </>}
       </section>}
 
@@ -504,10 +543,6 @@ export default function TelegramRunner() {
         <button aria-current={screen === 'rank' ? 'page' : undefined} onClick={() => open('rank')}><Trophy /> Rankings</button>
         <button aria-current={screen === 'invite' ? 'page' : undefined} onClick={() => open('invite')}><Gift /> Invite</button>
       </nav>}
-      {screen !== 'run' && <div className="telegram-map-credits">
-        Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
-        {' · '}© <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
-      </div>}
     </div>
   </main>;
 }

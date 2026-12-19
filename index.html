@@ -3,15 +3,55 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>HABAFARM RUN · The Pepper Trail</title>
+    <link rel="icon" href="/chilirun-mark.svg" />
+    <link rel="preload" as="image" href="/chilirun-splash.avif" fetchpriority="high" />
+    <meta name="theme-color" content="#0b233a" />
+    <style>
+      #chili-splash {
+        position: fixed; inset: 0; z-index: 9999; overflow: hidden;
+        background: #0b233a; color: white; text-align: center;
+        animation: chili-exit .2s 10s forwards;
+      }
+      #chili-splash img {
+        position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%;
+      }
+      #chili-splash strong {
+        position: absolute; top: 15%; left: 50%; transform: translate(-50%,-50%) rotate(-5deg);
+        font: italic 1000 min(19vw,10vh)/1 system-ui,sans-serif;
+        letter-spacing: -.075em; color: #fff8dd;
+        -webkit-text-stroke: .09em #10223f; paint-order: stroke fill;
+        text-shadow: 0 .08em #10223f, 0 .12em .16em #10223f88;
+      }
+      #chili-splash em { color: #ffad34; }
+      #chili-splash span {
+        position: absolute; inset: auto 0 0; padding: 12vh 0 max(5vh,env(safe-area-inset-bottom));
+        font: 800 12px system-ui,sans-serif; letter-spacing: .18em; text-transform: uppercase;
+        background: linear-gradient(transparent,#09182cfa);
+      }
+      #chili-splash span::after {
+        content: ""; display: block; width: min(42vw,190px); height: 5px; margin: 12px auto 0;
+        background: linear-gradient(105deg,#ffffff33 30%,#ff9229 45%,#ffdf75 50%,#ffffff33 70%) 100% 0/300% 100%;
+        border-radius: 5px; animation: chili-load 1.15s linear infinite;
+      }
+      #chili-splash[data-ready] { animation: chili-exit .22s forwards; }
+      @keyframes chili-load { to { background-position: 0 0; } }
+      @keyframes chili-exit { to { opacity: 0; visibility: hidden; } }
+      @media (min-aspect-ratio: 3/4) {
+        #chili-splash img { object-fit: contain; object-position: 50% 50%; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #chili-splash span::after { animation: none; background: #ffad34; }
+      }
+    </style>
+    <title>ChiliRun</title>
     <meta
       name="description"
-      content="Run in the real world, find peppers, and climb the leaderboard on Telegram."
+      content="Race through real streets, collect peppers, and climb the Telegram leaderboard."
     />
-    <meta property="og:title" content="HABAFARM RUN · The Pepper Trail" />
+    <meta property="og:title" content="ChiliRun" />
     <meta
       property="og:description"
-      content="Run in the real world, find peppers, and climb the leaderboard on Telegram."
+      content="Race through real streets, collect peppers, and climb the Telegram leaderboard."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -23,6 +63,11 @@
     />
   </head>
   <body data-state="title">
+    <div id="chili-splash" role="status">
+      <img src="/chilirun-splash.avif" alt="" fetchpriority="high" />
+      <strong>Chili<em>Run</em></strong>
+      <span>Loading</span>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

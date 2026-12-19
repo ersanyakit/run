@@ -1,5 +1,5 @@
 [Unit]
-Description=HABAFARM Telegram Run
+Description=ChiliRun
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service
