@@ -21,9 +21,9 @@ export function useRunner(token: string, course: Course | undefined, onReward: (
   notify.current = onReward;
   finish.current = onFinish;
 
-  const turn = useCallback((direction: number) => {
+  const steer = useCallback((target: number) => {
     if (ending.current) return;
-    const chosen = Math.max(0, Math.min(2, desiredLane.current + direction));
+    const chosen = Math.max(0, Math.min(2, target));
     if (chosen === desiredLane.current) return;
     desiredLane.current = chosen;
     setLane(chosen);
@@ -34,6 +34,8 @@ export function useRunner(token: string, course: Course | undefined, onReward: (
       else navigator.vibrate?.(12);
     } catch { /* Hardware feedback is optional. */ }
   }, []);
+
+  const turn = useCallback((direction: number) => steer(desiredLane.current + direction), [steer]);
 
   const jump = useCallback(() => {
     const now = performance.now();
@@ -135,5 +137,5 @@ export function useRunner(token: string, course: Course | undefined, onReward: (
       latest.current = undefined;
     };
   }, [course, token, connectionAttempt]);
-  return { state, lane, latest, issue, jumpAt, turn, turnBack, jump, stop, reconnect };
+  return { state, lane, latest, issue, jumpAt, turn, steer, turnBack, jump, stop, reconnect };
 }

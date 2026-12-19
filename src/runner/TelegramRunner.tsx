@@ -89,6 +89,7 @@ export default function TelegramRunner() {
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [muted, setMuted] = useState(false);
+  const browserTilt = useRef(false);
   const [tiltControls, setTiltControls] = useState(false);
   const [pitch, setPitch] = useState(68);
   const [controlsNote, setControlsNote] = useState('');
@@ -174,7 +175,7 @@ export default function TelegramRunner() {
     setScreen('home');
     reloadProfile();
   });
-  const { turn, jump, turnBack } = runner;
+  const { turn, steer, jump, turnBack } = runner;
   useEffect(() => {
     if (screen !== 'run') return;
     const onKey = (event: KeyboardEvent) => {
@@ -203,7 +204,7 @@ export default function TelegramRunner() {
     if (tiltControls) { setTiltControls(false); setControlsNote(''); return; }
     const sensor = window.DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> };
     const telegram = window.Telegram?.WebApp;
-    const native = telegram?.isVersionAtLeast?.('8.0') && telegram.DeviceOrientation && telegram.onEvent;
+    const native = !browserTilt.current && telegram?.isVersionAtLeast?.('8.0') && telegram.DeviceOrientation && telegram.onEvent && telegram.offEvent;
     try {
       if (!native && (!sensor || (sensor.requestPermission && await sensor.requestPermission() !== 'granted'))) {
         setControlsNote('Tilt is unavailable. Swipe or use A / D.');
@@ -214,10 +215,10 @@ export default function TelegramRunner() {
     } catch { setControlsNote('Tilt is unavailable. Swipe or use A / D.'); }
   };
   useEffect(() => {
-    if (screen !== 'run' || !tiltControls) return;
+    if (screen !== 'run' || !course || !tiltControls) return;
     let neutral: number | undefined;
     let lastAngle: number | undefined;
-    let armed = true;
+    let zone = 0;
     let seen = false;
     let active = true;
     const acceptOrientation = (beta: number | null, gamma: number | null) => {
@@ -227,42 +228,62 @@ export default function TelegramRunner() {
       if (angle !== lastAngle) {
         lastAngle = angle;
         neutral = undefined;
-        armed = true;
+        zone = 0;
       }
       if (neutral === undefined) {
         neutral = roll;
         seen = true;
-        setControlsNote('Tilt to switch lanes.');
+        setControlsNote('Tilt left or right · Level to center');
         return;
       }
       const delta = roll - neutral;
-      if (Math.abs(delta) < 6) armed = true;
-      if (Math.abs(delta) >= 11 && armed) { turn(Math.sign(delta)); armed = false; }
+      // Separate thresholds prevent small hand movements from toggling lanes.
+      const next = Math.abs(delta) >= 8 ? Math.sign(delta) : Math.abs(delta) <= 4 ? 0 : zone;
+      if (next !== zone) {
+        zone = next;
+        steer(1 + zone);
+      }
     };
     const orientation = (event: DeviceOrientationEvent) => acceptOrientation(event.beta, event.gamma);
     const telegram = window.Telegram?.WebApp;
-    const native = telegram?.isVersionAtLeast?.('8.0') ? telegram.DeviceOrientation : undefined;
+    const native = !browserTilt.current && telegram?.isVersionAtLeast?.('8.0') ? telegram.DeviceOrientation : undefined;
+    let fallback = false;
     const orientationChanged = () => {
-      if (native?.isStarted) acceptOrientation(native.beta * 180 / Math.PI, native.gamma * 180 / Math.PI);
+      if (!fallback && native?.isStarted && Number.isFinite(native.beta) && Number.isFinite(native.gamma)) {
+        acceptOrientation(native.beta * 180 / Math.PI, native.gamma * 180 / Math.PI);
+      }
+    };
+    const useBrowser = () => {
+      if (!active || seen || fallback) return;
+      fallback = true;
+      browserTilt.current = true;
+      window.addEventListener('deviceorientation', orientation);
     };
     if (native && telegram?.onEvent && telegram.offEvent) {
       telegram.onEvent('deviceOrientationChanged', orientationChanged);
-      native.start({ refresh_rate: 80, need_absolute: false }, started => {
-        if (!active) { if (started) native.stop(); return; }
-        if (!started) window.addEventListener('deviceorientation', orientation);
-      });
-    } else window.addEventListener('deviceorientation', orientation);
+      try {
+        native.start({ refresh_rate: 50, need_absolute: false }, started => {
+          if (!active) { if (started) native.stop(); return; }
+          if (!started) useBrowser();
+        });
+      } catch { useBrowser(); }
+    } else useBrowser();
+    const retry = window.setTimeout(useBrowser, 1800);
     const timeout = window.setTimeout(() => {
-      if (!seen) { setTiltControls(false); setControlsNote('No tilt sensor. Swipe or use A / D.'); }
-    }, 4000);
+      if (!seen) {
+        setTiltControls(false);
+        setControlsNote('Tap the phone button to enable tilt, or swipe.');
+      }
+    }, 4500);
     return () => {
       active = false;
+      window.clearTimeout(retry);
+      window.clearTimeout(timeout);
       telegram?.offEvent?.('deviceOrientationChanged', orientationChanged);
       if (native?.isStarted) native.stop();
       window.removeEventListener('deviceorientation',orientation);
-      window.clearTimeout(timeout);
     };
-  }, [screen,tiltControls,turn]);
+  }, [screen, course, tiltControls, steer]);
   useEffect(() => {
     if (screen !== 'rank' || !token) return;
     let current = true;
@@ -310,6 +331,7 @@ export default function TelegramRunner() {
     } catch { setNotice('Unable to load more referrals.'); }
   };
   const leaveRun = () => {
+    setTiltControls(false);
     if (!runner.state || runner.issue || stopping) {
       startEpoch.current++;
       setStopping(false);
@@ -337,8 +359,8 @@ export default function TelegramRunner() {
     setCourseNote('Finding streets near you…');
     void unlockRunSound().then(() => runSound('start'));
     runHaptic('start');
-    // Native tilt starts with the same user gesture. Swiping works with tilt off.
-    if (window.Telegram?.WebApp.isVersionAtLeast?.('8.0')) void enableTilt();
+    browserTilt.current = false;
+    void enableTilt();
     open('run');
     const position = await locateNeighborhood();
     if (startEpoch.current !== epoch) return;
