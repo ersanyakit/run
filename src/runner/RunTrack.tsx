@@ -176,12 +176,14 @@ export function RunTrack({ course, lane, pitch, latest, jumpAt, pickupOrigin, tu
     };
   }, [course,latest,jumpAt,pickupOrigin]);
 
-  const gestureEnd = (x: number, y: number, target: EventTarget | null) => {
+  const gesture = (x: number, y: number, target?: EventTarget | null) => {
     const start = swipe.current;
-    swipe.current = undefined;
     if (!start) return;
     const dx = x - start.x, dy = y - start.y;
-    if (Math.max(Math.abs(dx),Math.abs(dy)) < 22) {
+    const tap = Math.max(Math.abs(dx),Math.abs(dy)) < 20;
+    if (tap && target === undefined) return;
+    swipe.current = undefined;
+    if (tap) {
       if (target instanceof HTMLElement && target.closest('.telegram-pepper-bubble')) { runSound('pepper'); runHaptic('start'); }
       return;
     }
@@ -191,11 +193,15 @@ export function RunTrack({ course, lane, pitch, latest, jumpAt, pickupOrigin, tu
   };
   return <div className="telegram-track" data-lane={lane} aria-label="Real-world running map"
     onTouchStart={event => {
-      if (event.touches.length === 1) swipe.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+      swipe.current = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : undefined;
+    }}
+    onTouchMove={event => {
+      const touch = event.touches[0];
+      if (touch) gesture(touch.clientX, touch.clientY);
     }}
     onTouchEnd={event => {
       const touch = event.changedTouches[0];
-      if (touch) gestureEnd(touch.clientX,touch.clientY,event.target);
+      if (touch) gesture(touch.clientX,touch.clientY,event.target);
     }}
     onTouchCancel={() => { swipe.current = undefined; }}
     onPointerDown={event => {
@@ -203,9 +209,12 @@ export function RunTrack({ course, lane, pitch, latest, jumpAt, pickupOrigin, tu
       swipe.current = { x: event.clientX, y: event.clientY };
       event.currentTarget.setPointerCapture(event.pointerId);
     }}
+    onPointerMove={event => {
+      if (event.isPrimary && event.pointerType !== 'touch') gesture(event.clientX, event.clientY);
+    }}
     onPointerUp={event => {
       if (event.isPrimary && event.pointerType !== 'touch') {
-        gestureEnd(event.clientX,event.clientY,document.elementFromPoint(event.clientX,event.clientY));
+        gesture(event.clientX,event.clientY,document.elementFromPoint(event.clientX,event.clientY));
       }
     }}
     onPointerCancel={() => { swipe.current = undefined; }}>

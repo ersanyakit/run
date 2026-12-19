@@ -15,6 +15,23 @@ type Screen = 'home' | 'run' | 'peppers' | 'rank' | 'invite';
 const formatDistance = (mm: number) => new Intl.NumberFormat('en', {maximumFractionDigits:0}).format(mm / 1000) + ' m';
 const pepperKinds = Object.values(PepperVariety);
 
+function fullscreen() {
+  const app = window.Telegram?.WebApp;
+  if (!app?.initData || app.isFullscreen || !app.isVersionAtLeast?.('8.0')) return;
+  try { app.requestFullscreen?.(); } catch { app.expand(); }
+}
+
+function press(action: () => void) {
+  return {
+    onPointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+      if (event.button === 0) action();
+    },
+    onClick(event: React.MouseEvent<HTMLButtonElement>) {
+      if (event.detail === 0 || !window.PointerEvent) action();
+    },
+  };
+}
+
 function PepperStories({ peppers, selected, onSelect }: {
   peppers: Profile['peppers']; selected?: PepperVariety; onSelect?: (kind: PepperVariety) => void;
 }) {
@@ -25,7 +42,7 @@ function PepperStories({ peppers, selected, onSelect }: {
       const content = <>
         <span className="telegram-story-ring">
           <span className="telegram-story-disc"><img src={getFruitBadge(kind)} alt="" /></span>
-          <strong className="telegram-story-count">{quantity}</strong>
+          <strong className="telegram-story-count" data-large={quantity >= 100} data-long={quantity >= 10000}>{quantity}</strong>
         </span>
         <span className="telegram-story-name">{pepper.name}</span>
       </>;
@@ -81,6 +98,7 @@ export default function TelegramRunner() {
     const telegram = await telegramApp();
     telegram?.ready();
     telegram?.expand();
+    fullscreen();
     if (!telegram?.initData) {
       setStatus('Open the game in Telegram to start running.');
       return;
@@ -198,13 +216,19 @@ export default function TelegramRunner() {
   useEffect(() => {
     if (screen !== 'run' || !tiltControls) return;
     let neutral: number | undefined;
+    let lastAngle: number | undefined;
     let armed = true;
     let seen = false;
     let active = true;
     const acceptOrientation = (beta: number | null, gamma: number | null) => {
       if (!active || document.hidden || beta === null || gamma === null || !Number.isFinite(beta) || !Number.isFinite(gamma)) return;
       const angle = ((window.screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
-      const roll = angle === 90 ? beta : angle === 270 ? -beta : gamma;
+      const roll = angle === 90 ? beta : angle === 270 ? -beta : angle === 180 ? -gamma : gamma;
+      if (angle !== lastAngle) {
+        lastAngle = angle;
+        neutral = undefined;
+        armed = true;
+      }
       if (neutral === undefined) {
         neutral = roll;
         seen = true;
@@ -303,6 +327,7 @@ export default function TelegramRunner() {
     setCourse(defaultCourse);
   };
   const startRun = async () => {
+    fullscreen();
     const epoch = ++startEpoch.current;
     setReward(undefined);
     setStopping(false);
@@ -332,16 +357,18 @@ export default function TelegramRunner() {
   };
   const total = Object.values(profile?.peppers ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0);
 
+  const audioButton = <button className="telegram-audio" type="button" onClick={() => {
+    const next = !muted;
+    setMuted(next);
+    setRunSound(!next);
+    if (!next) void unlockRunSound().then(() => runSound('start'));
+  }} aria-label={muted ? 'Enable sound' : 'Mute sound'}>{muted ? <VolumeX size={19} /> : <Volume2 size={19} />}</button>;
+
   return <main className="telegram-shell" data-screen={screen} style={{ '--runner-backdrop': `url("${valley}")` } as React.CSSProperties}>
     <div className="telegram-content">
       <header className="telegram-header">
         <div className="telegram-brand"><Footprints size={19} /> HABAFARM <em>RUN</em></div>
-        <button className="telegram-audio" type="button" onClick={() => {
-          const next = !muted;
-          setMuted(next);
-          setRunSound(!next);
-          if (!next) void unlockRunSound().then(() => runSound('start'));
-        }} aria-label={muted ? 'Enable sound' : 'Mute sound'}>{muted ? <VolumeX size={19} /> : <Volume2 size={19} />}</button>
+        {audioButton}
         {profile && <div className="telegram-identity"><Avatar player={profile.player} /><span>{profile.player.name}</span></div>}
       </header>
 
@@ -392,6 +419,7 @@ export default function TelegramRunner() {
             <strong>{runner.state?.collected ?? 0}</strong>
           </div>
           <button className="telegram-tilt" type="button" aria-label="Tilt controls" aria-pressed={tiltControls} onClick={() => void enableTilt()}><Smartphone size={17} /></button>
+          {audioButton}
           <button className="telegram-stop" onClick={leaveRun} aria-label="Finish run"><Square size={17} fill="currentColor" /></button>
         </div>
         {(!course || runner.issue) && <div className="telegram-run-setup">
@@ -403,10 +431,10 @@ export default function TelegramRunner() {
           {stopping ? 'Saving your run…' : runner.issue || controlsNote || courseNote || 'Swipe to steer · Swipe up to jump'}
         </div>
         <div className="telegram-controls">
-          <button onClick={() => runner.turn(-1)} aria-label="Move left"><ArrowLeft /></button>
-          <button onClick={runner.turnBack} aria-label="Turn back"><RotateCcw size={20} /></button>
-          <button onClick={runner.jump} aria-label="Jump"><ArrowUp /></button>
-          <button onClick={() => runner.turn(1)} aria-label="Move right"><ArrowRight /></button>
+          <button {...press(() => runner.turn(-1))} aria-label="Move left"><ArrowLeft /></button>
+          <button {...press(runner.turnBack)} aria-label="Turn back"><RotateCcw size={20} /></button>
+          <button {...press(runner.jump)} aria-label="Jump"><ArrowUp /></button>
+          <button {...press(() => runner.turn(1))} aria-label="Move right"><ArrowRight /></button>
         </div>
       </section>}
 

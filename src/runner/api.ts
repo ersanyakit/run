@@ -33,6 +33,8 @@ export interface TelegramApp {
   initData: string;
   ready(): void;
   expand(): void;
+  isFullscreen?: boolean;
+  requestFullscreen?(): void;
   disableVerticalSwipes?(): void;
   enableVerticalSwipes?(): void;
   openTelegramLink(url: string): void;
