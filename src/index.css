@@ -1,0 +1,813 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    background-color: #0e1410;
+    color: #f3f1ea;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.farm-world-map {
+  background-color: #a1eff8;
+  transition: background-color 700ms ease;
+}
+
+.farm-world-map .maplibregl-canvas-container {
+  position: absolute;
+  inset: 0;
+}
+
+.farm-world-map::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent var(--farm-map-horizon, 0px), #91fbb1 var(--farm-map-horizon, 0px));
+  filter: var(--map-color-filter, none);
+  pointer-events: none;
+}
+
+.farm-world-map[data-world-ocean]::before {
+  background: #279ce3;
+}
+
+.farm-world-map .maplibregl-canvas {
+  transition: filter 700ms ease;
+}
+
+.farm-world-map[data-lighting='night'] {
+  background-color: #365669;
+}
+
+.farm-world-map[data-lighting='night'] .maplibregl-canvas {
+  filter: var(--farm-map-night-filter);
+}
+
+main {
+  --farm-map-night-filter: brightness(0.56) saturate(0.68) hue-rotate(17deg);
+}
+
+main:has(.farm-world-map[data-lighting='night']) {
+  --map-color-filter: var(--farm-map-night-filter);
+}
+
+.farm-parcel-marker.maplibregl-marker {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  pointer-events: none;
+  --parcel-ink: #075779;
+}
+
+.farm-parcel-label {
+  padding: 4px 8px;
+  border: 1px solid #f2fcff;
+  border-radius: 6px;
+  background: var(--parcel-ink);
+  box-shadow: 0 3px 8px rgb(7 32 41 / 30%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.farm-parcel-pending.maplibregl-marker {
+  pointer-events: none;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 50%;
+  background: #075779;
+  box-shadow: 0 2px 6px #0005;
+}
+
+.farm-parcel-pending::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 2px solid #bdeef5;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: farm-parcel-checking 0.7s linear infinite;
+}
+
+@keyframes farm-parcel-checking {
+  to { transform: rotate(360deg); }
+}
+
+/* Shared button feedback. The scale leaves positioning transforms intact. */
+:where(button, summary) {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease,
+    scale 150ms ease;
+  transform-origin: center;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(button:enabled:active, summary:active:not(:has(button:active))) {
+  scale: 0.98;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button:enabled:active, summary:active:not(:has(button:active))) {
+    scale: 1;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.farm-inspector,
+.farm-map-navigation {
+  --glass-tint: rgb(255 255 255 / 22%);
+  --glass-motion-tint: rgb(249 255 252 / 58%);
+}
+
+main:has(.farm-world-map[data-lighting='night']) :is(.farm-inspector, .farm-map-navigation) {
+  --glass-tint: rgb(183 229 255 / 15%);
+  --glass-motion-tint: rgb(26 53 65 / 72%);
+}
+
+.farm-context-panel {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(var(--farm-hud-bottom, 58px) + 65px);
+  inset-inline-start: clamp(12px, 1.5vw, 24px);
+  display: flex;
+  width: clamp(320px, 28vw, 392px);
+  max-height: min(720px, calc(100dvh - var(--farm-hud-bottom, 58px) - 82px));
+}
+
+.farm-context-launcher {
+  position: absolute;
+  z-index: 20;
+  inset-inline-end: 16px;
+  bottom: calc(13px + env(safe-area-inset-bottom, 0px));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 15px;
+  border: 1px solid rgb(219 249 230 / 42%);
+  border-radius: 999px;
+  background: #14382a;
+  color: #f2fff7;
+  box-shadow: 0 4px 18px rgb(12 37 32 / 30%);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.farm-context-launcher:hover {
+  background: #205640;
+}
+
+.farm-context-launcher:focus-visible {
+  outline: 2px solid #e7ffef;
+  outline-offset: 2px;
+}
+
+.farm-context-feedback {
+  inset-inline-end: 16px;
+  bottom: 68px;
+  max-width: min(320px, calc(100% - 32px));
+}
+
+.farm-mobile-command-launch {
+  display: grid;
+  width: 100%;
+  min-height: 54px;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border: 1px solid #9c855b;
+  border-radius: 10px;
+  background: #23372b;
+  color: #f3ebd7;
+  text-align: start;
+  cursor: pointer;
+}
+
+.farm-mobile-command-launch :is(strong, small) { display: block; }
+.farm-mobile-command-launch strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.farm-mobile-command-launch small { color: #d7ccb0; font-size: 12px; }
+.farm-mobile-command-launch .farm-mobile-command-value { color: #f1ca87; font-size: 11px; text-align: end; }
+.farm-mobile-command-launch:focus-visible { outline: 2px solid #806239; outline-offset: 2px; }
+
+.farm-inspector {
+  max-height: inherit;
+  border: 1px solid rgb(255 255 255 / 68%);
+  border-radius: 20px;
+  background: rgb(234 249 241 / 86%);
+  --glass-ink: #10251d;
+  --glass-muted: #29493e;
+  --glass-green: #075337;
+  --glass-amber: #713d16;
+  --glass-red: #82262b;
+  --glass-blue: #104b59;
+  --glass-card: rgb(250 255 252 / 31%);
+  --glass-info: rgb(240 255 249 / 43%);
+  --glass-input: rgb(252 255 254 / 71%);
+  --glass-line: rgb(15 63 48 / 20%);
+  --inspector-card: linear-gradient(150deg, rgb(250 255 252 / 76%), rgb(239 252 245 / 56%));
+  --inspector-chip: rgb(249 255 252 / 64%);
+  --inspector-primary: #164c37;
+  --inspector-primary-hover: #21684c;
+  --inspector-frame: rgb(53 114 82 / 13%);
+  color: var(--glass-ink);
+  box-shadow: 0 12px 42px rgb(14 38 36 / 22%);
+}
+
+main:has(.farm-world-map[data-lighting='night']) .farm-inspector {
+  background: rgb(20 44 53 / 94%);
+  border-color: rgb(210 242 239 / 26%);
+}
+
+.farm-inspector-header {
+  --map-tab-ink: var(--glass-ink);
+  --map-tab-hover: var(--glass-input);
+  --map-tab-active: var(--inspector-primary);
+  --map-tab-active-ink: #f3fffb;
+  border-bottom: 1px solid var(--glass-line);
+}
+
+.farm-inspector-icon-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--glass-ink);
+  cursor: pointer;
+}
+
+.farm-inspector-icon-button:hover,
+.farm-inspector-icon-button:focus-visible {
+  background: var(--glass-input);
+}
+
+.farm-inspector-icon-button:focus-visible {
+  outline: 2px solid var(--glass-green);
+  outline-offset: -2px;
+}
+
+.farm-sheet-grip {
+  display: none;
+}
+
+.farm-inspector-footer {
+  position: relative;
+  z-index: 10;
+  display: grid;
+  flex: none;
+  gap: 6px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--glass-line);
+  background: var(--glass-card);
+}
+
+.farm-context-action {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.farm-context-action > svg {
+  flex: none;
+}
+
+.farm-context-action-value {
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1023px) {
+  .farm-context-panel {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: max(164px, min(58dvh, calc(100dvh - var(--farm-hud-bottom, 54px) - 92px)));
+  }
+
+  .farm-context-panel[data-reviewing='false'] {
+    max-height: max(164px, min(44dvh, calc(100dvh - var(--farm-hud-bottom, 54px) - 92px)));
+  }
+
+  .farm-context-panel .farm-inspector {
+    border-radius: 22px 22px 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .farm-sheet-grip {
+    display: grid;
+    flex: none;
+    height: 22px;
+    place-items: center;
+    position: relative;
+    z-index: 10;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .farm-sheet-grip::before {
+    content: '';
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--glass-muted);
+    opacity: 0.45;
+  }
+
+  .farm-context-panel .farm-inspector-header {
+    padding-top: 0;
+  }
+
+  main[data-farm-inspector-open='true'] .farm-context-feedback {
+    bottom: calc(var(--farm-map-controls-bottom, 54dvh) + 63px);
+  }
+}
+
+.farm-inspector-header .farm-map-tabs-content {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: var(--inspector-frame);
+}
+
+.farm-inspector-header .farm-map-tab {
+  min-height: 34px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.farm-inspector-header .farm-map-tab > span {
+  display: inline;
+}
+
+.farm-growth-stage-row {
+  border: 1px solid transparent;
+}
+
+.farm-growth-stage-row:hover,
+.farm-growth-stage-row[aria-pressed='true'] {
+  border-color: var(--glass-line);
+  background: var(--glass-card);
+}
+
+.farm-growth-stage-row[aria-pressed='true'] {
+  color: var(--glass-green);
+}
+
+main:has(.farm-world-map[data-lighting='night']) .farm-inspector {
+  --glass-ink: #f5fffe;
+  --glass-muted: #d4edeb;
+  --glass-green: #b5f6d4;
+  --glass-amber: #ffe0a8;
+  --glass-red: #ffbfc9;
+  --glass-blue: #c4f2ff;
+  --glass-card: rgb(11 36 47 / 30%);
+  --glass-info: rgb(12 45 56 / 42%);
+  --glass-input: rgb(11 33 48 / 62%);
+  --glass-line: rgb(227 251 255 / 26%);
+  --inspector-card: linear-gradient(150deg, rgb(20 46 54 / 86%), rgb(13 35 45 / 67%));
+  --inspector-chip: rgb(16 41 48 / 68%);
+  --inspector-primary: #256445;
+  --inspector-primary-hover: #307956;
+  --inspector-frame: rgb(132 215 167 / 12%);
+}
+
+.farm-inspector-body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--glass-line) transparent;
+}
+
+.farm-plot-switcher,
+.farm-plot-row,
+.farm-plot-search {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--glass-line);
+  border-radius: 12px;
+  text-align: left;
+  background: var(--inspector-chip);
+  color: var(--glass-ink);
+}
+
+.farm-plot-switcher > svg,
+.farm-plot-row > svg,
+.farm-plot-search > svg {
+  flex: none;
+  color: var(--glass-green);
+}
+
+.farm-plot-switcher[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.farm-plot-switcher,
+.farm-plot-row {
+  cursor: pointer;
+}
+
+.farm-inspector-body > .farm-plot-switcher {
+  background: var(--glass-card);
+}
+
+.farm-plot-switcher:hover,
+.farm-plot-row:hover,
+.farm-plot-search:focus-within {
+  border-color: var(--glass-green);
+}
+
+.farm-plot-list {
+  display: grid;
+  gap: 7px;
+}
+
+.farm-plot-row[aria-current='true'] {
+  border-color: var(--glass-green);
+  background: var(--inspector-card);
+}
+
+.farm-plot-thumbnail {
+  display: grid;
+  width: 46px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--inspector-frame);
+}
+
+.farm-plot-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.farm-plot-search input {
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.farm-plot-search input::placeholder {
+  color: var(--glass-muted);
+}
+
+.farm-inspector-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--inspector-frame);
+  color: var(--glass-green);
+}
+
+.farm-inspector-card {
+  border: 1px solid var(--glass-line);
+  border-radius: 15px;
+  background: var(--inspector-card);
+}
+
+.farm-selected-plot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  padding-right: 4px;
+}
+
+.farm-selected-plot:has(.farm-selected-plot-toggle[aria-expanded='true']) {
+  border-color: var(--glass-green);
+}
+
+.farm-selected-plot-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 4px 10px 12px;
+  border-radius: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.farm-selected-plot-toggle > svg {
+  flex: none;
+  color: var(--glass-green);
+}
+
+.farm-selected-plot-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+.farm-selected-plot-remove {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--glass-muted);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.farm-selected-plot-remove > span {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--inspector-frame);
+}
+
+.farm-selected-plot-remove svg {
+  transition: transform 100ms ease-out;
+}
+
+.farm-selected-plot-remove:is(:active, [data-pressed='true']) svg {
+  transform: translateY(2px) scale(0.82);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .farm-selected-plot-remove svg {
+    transition: none;
+  }
+}
+
+.farm-selected-plot-toggle:hover {
+  color: var(--glass-green);
+}
+
+.farm-selected-plot-remove:hover {
+  color: var(--glass-red);
+}
+
+.farm-selected-plot :is(.farm-selected-plot-toggle, .farm-selected-plot-remove):focus-visible {
+  outline: 2px solid var(--glass-green);
+  outline-offset: -3px;
+}
+
+.farm-selected-plot-picker {
+  grid-column: 1 / -1;
+  margin: 0 8px 0 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--glass-line);
+}
+
+.farm-crop-frame {
+  background: var(--inspector-frame);
+}
+
+.farm-inspector-primary,
+.farm-new-plot {
+  background: var(--inspector-primary);
+  color: #fff;
+  cursor: pointer;
+}
+
+.farm-inspector-primary:hover:not(:disabled),
+.farm-new-plot:hover {
+  background: var(--inspector-primary-hover);
+}
+
+.farm-inspector-primary:disabled {
+  background: var(--inspector-chip);
+  color: var(--glass-muted);
+  cursor: not-allowed;
+}
+
+.farm-plot-chip {
+  border: 1px solid var(--glass-line);
+  background: var(--inspector-chip);
+  color: var(--glass-ink);
+}
+
+button.farm-plot-chip:hover:not(:disabled) {
+  border-color: var(--glass-green);
+}
+
+.farm-plot-chip[aria-pressed='true'] {
+  background: var(--inspector-primary);
+  color: #fff;
+}
+
+:is(.farm-progress, .farm-command-progress, .farm-wheel-state progress) {
+  appearance: none;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #465440;
+}
+
+:is(.farm-progress, .farm-command-progress, .farm-wheel-state progress)::-webkit-progress-bar {
+  border-radius: inherit;
+  background: #465440;
+}
+
+:is(.farm-progress, .farm-command-progress, .farm-wheel-state progress)::-webkit-progress-value {
+  border-radius: inherit;
+  background: linear-gradient(90deg, #90a663, #d5c484);
+}
+
+:is(.farm-progress, .farm-command-progress, .farm-wheel-state progress)::-moz-progress-bar {
+  border-radius: inherit;
+  background: linear-gradient(90deg, #90a663, #d5c484);
+}
+
+.farm-inspector-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+}
+
+.farm-inspector-summary::-webkit-details-marker {
+  display: none;
+}
+
+details[open] > .farm-inspector-summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.farm-panel-glass-definitions {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.farm-panel-glass {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--glass-tint);
+  -webkit-backdrop-filter: blur(3.4px) saturate(125%);
+  backdrop-filter: blur(3.4px) saturate(125%);
+}
+
+.farm-panel-glass::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 94%), inset 1px 0 0 rgb(255 255 255 / 73%),
+    inset -1px -1px 0 rgb(227 252 255 / 38%), inset 0 0 17px rgb(255 255 255 / 21%);
+  background: linear-gradient(145deg, rgb(255 255 255 / 32%), transparent 23%, transparent 88%, rgb(219 250 255 / 24%));
+}
+
+.farm-panel-glass[data-refraction='true'] {
+  backdrop-filter: var(--liquid-glass-filter);
+}
+
+main[data-farm-map-moving] .farm-panel-glass {
+  background: var(--glass-motion-tint, var(--glass-tint));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .farm-inspector,
+  .farm-map-navigation {
+    --glass-tint: #eef7f1;
+  }
+
+  main:has(.farm-world-map[data-lighting='night']) :is(.farm-inspector, .farm-map-navigation) {
+    --glass-tint: #183441;
+  }
+
+  .farm-panel-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  main[data-farm-map-moving] .farm-panel-glass {
+    background: var(--glass-tint);
+  }
+}
+
+.farm-map-tabs-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: rgb(240 255 252 / 37%);
+}
+
+.farm-map-tab {
+  display: inline-flex;
+  min-height: 35px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 11px;
+  padding: 0 9px;
+  color: var(--map-tab-ink);
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.farm-map-tab:hover {
+  background: var(--map-tab-hover);
+}
+
+.farm-map-tab:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+.farm-map-tab[aria-pressed='true'] {
+  color: var(--map-tab-active-ink);
+  background: var(--map-tab-active);
+}
+
+.farm-map-tab > span {
+  color: inherit;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1023px) {
+  .farm-map-tab {
+    min-height: 40px;
+  }
+
+  .farm-inspector-header .farm-map-tab {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 380px) {
+  .farm-map-tab {
+    padding-inline: 8px;
+  }
+
+  .farm-map-tab > span {
+    display: none;
+  }
+}

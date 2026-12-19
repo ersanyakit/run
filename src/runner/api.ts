@@ -1,0 +1,73 @@
+import type { PepperVariety } from '../game/peppers';
+
+export interface Player { id: string; name: string; photo: string; bestMM: number; earned: number }
+export interface Profile {
+  player: Player;
+  peppers: Partial<Record<PepperVariety, number>>;
+  referralLink: string;
+  referrals: number;
+  flags: { pepperPackets: boolean };
+  token?: string;
+  notice?: string;
+}
+export interface Drop { number: number; at: number; lane: number; variety: PepperVariety }
+export interface RunState {
+  id: string;
+  sequence: number;
+  mm: number;
+  lane: number;
+  drops: Drop[];
+  eligible: number[];
+  claimed: Drop[];
+  collected: number;
+  closed: boolean;
+}
+export interface Reply { state?: RunState; error?: string }
+export interface TelegramApp {
+  initData: string;
+  ready(): void;
+  expand(): void;
+  openTelegramLink(url: string): void;
+  HapticFeedback?: { impactOccurred(style: 'light' | 'medium'): void };
+}
+declare global {
+  interface Window { Telegram?: { WebApp: TelegramApp } }
+}
+let telegramScript: Promise<TelegramApp | undefined> | undefined;
+
+export function telegramApp() {
+  if (window.Telegram?.WebApp) return Promise.resolve(window.Telegram.WebApp);
+  return telegramScript ??= new Promise(resolve => {
+    const script = document.createElement('script');
+    script.src = 'https://telegram.org/js/telegram-web-app.js?62';
+    script.onload = () => resolve(window.Telegram?.WebApp);
+    script.onerror = () => {
+      script.remove();
+      telegramScript = undefined;
+      resolve(undefined);
+    };
+    document.head.append(script);
+  });
+}
+
+const sessionKey = 'habafarm-run-session';
+export function savedToken() {
+  try { return sessionStorage.getItem(sessionKey) || ''; } catch { return ''; }
+}
+export function saveToken(token: string) {
+  try { if (token) sessionStorage.setItem(sessionKey, token); else sessionStorage.removeItem(sessionKey); } catch { /* Telegram can deny storage. */ }
+}
+export async function call<T>(path: string, token: string, body?: object): Promise<T> {
+  const response = await fetch('/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(8000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Sunucuya ulaşılamadı.');
+  return result as T;
+}

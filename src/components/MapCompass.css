@@ -1,0 +1,383 @@
+.map-compass {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 80px;
+  padding: 4px 0;
+  box-sizing: border-box;
+}
+.farm-compass-glass-strip {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 56px;
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  border-radius: 28px;
+  border: 1px solid var(--ui-border);
+  box-shadow: 0 3px 10px #00000024;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.farm-compass-glass-disc {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  box-shadow: 0 4px 12px #0002;
+  pointer-events: none;
+}
+.map-compass .map-compass-zoom {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--map-control-size, 40px);
+  height: var(--map-control-size, 40px);
+  min-width: var(--map-control-size, 40px);
+  min-height: var(--map-control-size, 40px);
+  max-width: var(--map-control-size, 40px);
+  max-height: var(--map-control-size, 40px);
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ui-text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background 0.15s,
+    transform 0.1s;
+}
+.map-compass-zoom svg {
+  width: 20px;
+  height: 20px;
+}
+.map-compass-face {
+  position: relative;
+  flex: none;
+  width: var(--farm-compass-diameter, 80px);
+  height: var(--farm-compass-diameter, 80px);
+  user-select: none;
+}
+.map-compass .map-compass-dial {
+  position: absolute;
+  inset: 0;
+  width: var(--farm-compass-diameter, 80px);
+  height: var(--farm-compass-diameter, 80px);
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.map-compass .map-compass-dial:active {
+  cursor: grabbing;
+  scale: 1;
+  transform: none;
+}
+.map-compass-ring {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: rotate(var(--compass-bearing, 0deg));
+}
+.map-compass-letter {
+  position: absolute;
+  display: block;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 400;
+  color: var(--ui-muted);
+  transform: translate(-50%, -50%) rotate(calc(-1 * var(--compass-bearing, 0deg)));
+}
+.map-compass-letter[data-primary='true'] {
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+.map-compass-dot {
+  position: absolute;
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  transform: translate(-50%, -50%);
+}
+.map-compass .map-pitch {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--ui-border);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ui-bg) 50%, transparent);
+  cursor: ns-resize;
+  touch-action: none;
+  box-sizing: border-box;
+}
+.map-compass .map-pitch button {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 18px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ui-muted);
+  transform: translateX(-50%);
+  transform-origin: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    color 0.15s,
+    transform 0.15s;
+}
+.map-pitch-up {
+  top: 2px;
+}
+.map-pitch-down {
+  bottom: 2px;
+}
+.map-pitch-down svg {
+  transform: rotate(180deg);
+}
+.map-compass .map-pitch button:active:not(:disabled) {
+  transform: translateX(-50%) scale(0.9);
+}
+.map-compass .map-pitch button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.map-compass button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .map-compass .map-compass-zoom:hover:not(:disabled) {
+    background: var(--ui-hover);
+  }
+  .map-compass .map-compass-dial:hover {
+    border-color: var(--ui-muted);
+    box-shadow: 0 6px 16px #0003;
+  }
+  .map-compass .map-pitch button:hover:not(:disabled) {
+    color: var(--ui-text);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-compass button {
+    transition: none;
+  }
+}
+
+.map-compass .map-compass-reset {
+  color: var(--ui-muted);
+  margin-top: 2px;
+}
+.map-compass-reset svg {
+  width: 16px;
+  height: 16px;
+}
+
+.map-compass-actions {
+  display: grid;
+  grid-template-columns: 40px;
+  grid-auto-flow: row;
+  justify-items: center;
+  gap: 4px;
+  width: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.map-compass .map-compass-mode {
+  font-size: 14px;
+  font-weight: 500;
+}
+.map-compass .map-compass-lighting[aria-pressed='true'] {
+  background: var(--ui-hover);
+  color: var(--ui-accent);
+}
+.map-compass [aria-busy='true'] {
+  animation: map-locate-pulse 1s ease-in-out infinite alternate;
+}
+.map-compass button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@keyframes map-locate-pulse {
+  to {
+    opacity: 0.4;
+  }
+}
+
+.farm-map-navigation {
+  --ui-surface: #f9fbfc;
+  --ui-bg: #eff3f6;
+  --ui-border: rgb(24 49 63 / 18%);
+  --ui-text: #102c37;
+  --ui-muted: #284854;
+  --ui-accent: #065987;
+  --ui-hover: rgb(22 121 189 / 12%);
+  position: absolute;
+  bottom: 13px;
+  left: 12px;
+  z-index: 410;
+}
+
+.farm-map-legend {
+  bottom: 13px;
+  left: 101px;
+}
+
+[data-lighting='night'] .farm-map-navigation {
+  --ui-surface: #172b37;
+  --ui-bg: #203542;
+  --ui-border: rgb(215 239 255 / 21%);
+  --ui-text: #effaff;
+  --ui-muted: #adc8da;
+  --ui-accent: #80cdff;
+  --ui-hover: rgb(128 205 255 / 14%);
+}
+
+.farm-compass-message {
+  position: absolute;
+  left: calc(100% + 5px);
+  bottom: 39px;
+  width: min(235px, calc(100vw - 108px));
+  padding: 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 13px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: 0 4px 18px #0003;
+  font-size: 13px;
+}
+
+.farm-compass-message {
+  bottom: 0;
+}
+
+@media (max-width: 1023px) {
+  .farm-map-navigation {
+    left: 50%;
+    bottom: calc(53px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+  }
+
+  main[data-farm-inspector-open='true'] .farm-map-navigation {
+    bottom: var(--farm-map-controls-bottom, 54dvh);
+  }
+
+  .farm-map-legend {
+    bottom: calc(124px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    max-width: calc(100% - 24px);
+    width: max-content;
+    transform: translateX(-50%);
+  }
+
+  main[data-farm-inspector-open='true'] .farm-map-legend {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 565px) {
+  .farm-map-legend {
+    left: 300px;
+  }
+}
+
+@media (min-width: 1024px) {
+  main[data-farm-inspector-open='true'] .farm-map-navigation {
+    right: 12px;
+    left: auto;
+  }
+
+  main[data-farm-inspector-open='true'] .farm-compass-message {
+    right: calc(100% + 5px);
+    left: auto;
+  }
+
+  main[data-farm-inspector-open='true'] .farm-map-legend {
+    left: calc(clamp(12px, 1.5vw, 24px) + clamp(320px, 28vw, 392px) + 14px);
+  }
+}
+
+@media (max-width: 1023px), (max-height: 565px) {
+  .farm-map-navigation {
+    --farm-compass-diameter: 64px;
+    --map-control-size: clamp(27px, calc((100vw - 94px) / 7), 44px);
+  }
+
+  .map-compass {
+    width: auto;
+    flex-direction: row;
+    gap: 3px;
+    padding: 0 4px;
+  }
+
+  .farm-compass-glass-strip {
+    inset: 50% 0 auto;
+    width: auto;
+    height: 45px;
+    transform: translateY(-50%);
+  }
+
+  .map-compass-actions {
+    width: auto;
+    grid-template-columns: none;
+    grid-auto-columns: var(--map-control-size);
+    grid-auto-flow: column;
+    gap: 1px;
+  }
+
+  .map-compass .map-pitch {
+    width: 34px;
+    height: 34px;
+  }
+
+  .map-compass .map-pitch button {
+    height: 13px;
+    width: 25px;
+  }
+
+  .map-compass .map-compass-reset {
+    margin-top: 0;
+  }
+
+  .farm-compass-message {
+    left: 0;
+    bottom: calc(100% + 5px);
+    width: min(235px, calc(100vw - 24px));
+  }
+
+  .farm-compass-message {
+    left: auto;
+    right: 0;
+  }
+}

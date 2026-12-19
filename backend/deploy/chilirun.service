@@ -1,0 +1,22 @@
+[Unit]
+Description=HABAFARM Telegram Run
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=chilirun
+Group=chilirun
+EnvironmentFile=/etc/chilirun/run.env
+WorkingDirectory=/opt/chilirun/current
+ExecStart=/opt/chilirun/current/chilirun
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

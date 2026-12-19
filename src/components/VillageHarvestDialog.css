@@ -1,0 +1,81 @@
+.farm-inventory-dialog.village-harvest {
+  width: min(448px, calc(100vw - 24px));
+  background: #1b291f;
+  border: 1px solid #c09958;
+  border-radius: 19px;
+  box-shadow: 0 0 0 4px #312118, 0 0 0 5px #9a794e, 0 24px 60px #07140fb0;
+}
+.village-harvest .farm-inventory-header { min-height: 122px; padding: 18px 23px; }
+.village-harvest .farm-inventory-header img { object-position: 50% 65%; }
+.village-harvest .farm-inventory-header::after { background: linear-gradient(90deg, #14221cf5, #15211899 50%, #14221c16); }
+.village-harvest .farm-inventory-heading small { color: #ffda86; font-weight: 700; letter-spacing: .08em; }
+.village-harvest-body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 18px 18px;
+  background: radial-gradient(ellipse at top, #42503970, #141f1b98);
+}
+.village-harvest-body button:not(:disabled), .village-replant { cursor: pointer; }
+.village-harvest-caption, .village-yield, .village-replant, .village-harvest-caption span, .village-collect {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.village-harvest-caption, .village-yield { justify-content: space-between; flex-wrap: wrap; min-height: 30px; color: #e1d2b4; font-size: 12px; }
+.village-harvest-caption button { color: #f7cd81; min-height: 36px; font-weight: 700; }
+.village-crop-row {
+  display: grid;
+  grid-template-columns: 47px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  padding: 8px 14px 8px 9px;
+  border-radius: 11px;
+  border: 1px solid #65705580;
+  background: linear-gradient(110deg, #344436, #192820);
+  box-shadow: 0 2px 3px #08190d55, inset 0 1px #ffffff0c;
+  text-align: start;
+  font-size: 12px;
+  color: #ded4bc;
+}
+.village-crop-row[aria-pressed='true'] { border-color: #e1bb73; background: linear-gradient(105deg,#505634,#2a3e29); }
+.village-crop-medal {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #977747;
+  background: radial-gradient(#594429, #241e14 70%);
+  box-shadow: 0 0 0 3px #172017;
+}
+.village-crop-info { display: grid; gap: 2px; }
+.village-crop-info strong { color: #fff2d1; font-size: 15px; }
+.village-crop-info small { color: #c9b98a; }
+.village-growth { overflow: hidden; border-radius: 4px; height: 4px; margin-top: 3px; background: #101b17; }
+.village-growth i { display: block; height: 100%; background: linear-gradient(90deg, #71a269, #b4da82); }
+[data-phase="ready"] .village-growth i { background: linear-gradient(90deg, #c2883a, #ffdd82); }
+.village-tick { width: 21px; height: 21px; display: grid; place-items: center; border-radius: 6px; border: 1px solid #9d926d; }
+[aria-pressed='true'] .village-tick { background: #f4cc7b; color: #272813; }
+.village-replant { min-height: 42px; color: #ffebc0; font-weight: 600; font-size: 13px; }
+.village-replant input { width: 19px; height: 19px; accent-color: #f0c070; }
+.village-yield { border-top: 1px solid #91835a66; padding: 10px 0 4px; }
+.village-yield strong { color: #b9de98; font-size: 14px; }
+.village-collect {
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 10px;
+  border: 1px solid #ffe7a7;
+  box-shadow: inset 0 -3px #935f2b, 0 3px 6px #09150d66;
+  background: linear-gradient(#ffdf92,#d89c4c);
+  color: #342311;
+  font-size: 16px;
+  font-weight: 800;
+}
+.village-collect:disabled { opacity: .6; }
+.village-harvest-body p { font-size: 13px; padding: 6px 0; }
+.village-harvest-body [role="alert"] { color: #ffc4a4; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .farm-inventory-dialog.village-harvest { width: 100%; border-radius: 20px 20px 0 0; margin-bottom: 0; }
+  .village-harvest-body { padding: 6px 13px calc(14px + env(safe-area-inset-bottom)); }
+  .village-harvest .farm-inventory-header { min-height: 99px; padding: 14px 18px; }
+}

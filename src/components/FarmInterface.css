@@ -1,0 +1,33 @@
+:root {
+  --farm-paper: #f2e5cc;
+  --farm-paper-muted: #c7b99e;
+  --farm-gold: #dcba79;
+  --farm-bronze: #806342;
+  --farm-rule: #504535;
+  --farm-dark: #161915;
+  --farm-panel: #23271f;
+  --farm-red: #af4e38;
+  --farm-serif: Georgia, 'Times New Roman', serif;
+  --farm-woodgrain: url('../assets/images/landing/dock-walnut.avif');
+}
+
+.farm-interface-button {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 17px;
+  border: 1px solid #dd9566;
+  border-radius: 4px;
+  background: linear-gradient(150deg, #ad5439, #7b3429);
+  box-shadow: inset 0 0 0 2px #48281f70;
+  color: #fff0d9;
+  font-weight: 750;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.farm-interface-button:hover:not(:disabled) { background: linear-gradient(150deg, #bd6347, #8f4030); }
+.farm-interface-button:disabled { opacity: .58; cursor: wait; }
+.farm-interface-button > svg { flex: none; }

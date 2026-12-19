@@ -1,0 +1,86 @@
+.farm-wallet-setup {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100vw - 24px), 405px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  margin: auto;
+  padding: 14px;
+  border: 1px solid #ba9b63;
+  border-radius: 16px;
+  background: #192a21;
+  color: #f5eedc;
+  box-shadow: 0 16px 52px #08120fb0;
+  font-size: 13px;
+}
+
+.farm-wallet-setup::backdrop { background: #0e1c1773; }
+
+.farm-wallet-setup header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #f0c388;
+}
+
+.farm-wallet-setup h2 { font-size: 18px; font-weight: 700; }
+
+.farm-wallet-setup header button,
+.farm-wallet-setup dd button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: #f0c388;
+  cursor: pointer;
+}
+
+.farm-wallet-setup header button { margin-inline-start: auto; }
+.farm-wallet-setup button:not(:disabled):hover { background: #566147; }
+.farm-wallet-setup button:focus-visible { outline: 2px solid #f0c388; outline-offset: 2px; }
+
+.farm-wallet-setup p { margin-block: 7px 11px; line-height: 1.4; }
+
+.farm-wallet-setup dl {
+  display: grid;
+  padding-inline: 9px;
+  border: 1px solid #655a3e;
+  border-radius: 9px;
+  background: #122119;
+}
+
+.farm-wallet-setup dl div {
+  display: grid;
+  min-height: 36px;
+  grid-template-columns: minmax(75px, 32%) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+
+.farm-wallet-setup dl div + div { border-top: 1px solid #354536; }
+.farm-wallet-setup dl .farm-wallet-network-rpc {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-block-start: 6px;
+}
+.farm-wallet-setup dt { color: #dacfac; }
+.farm-wallet-setup dd { display: flex; min-width: 0; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
+.farm-wallet-setup code { user-select: all; }
+.farm-wallet-setup [role='alert'] { color: #ffc8ac; }
+
+.farm-wallet-setup .farm-wallet-setup-retry {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 7px;
+  border-radius: 8px;
+  background: #eac889;
+  color: #251e12;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.farm-wallet-setup .farm-wallet-setup-retry:not(:disabled):hover { background: #ffdda4; }
+.farm-wallet-setup .farm-wallet-setup-retry:disabled { opacity: .65; cursor: wait; }
