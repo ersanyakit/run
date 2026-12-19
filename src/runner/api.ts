@@ -11,18 +11,18 @@ export interface Profile {
   token?: string;
   notice?: string;
 }
-export interface Fix { lat: number; lng: number; accuracy: number; timestamp: number }
-export interface Drop { number: number; lat: number; lng: number; variety: PepperVariety }
+export interface Drop { number: number; at: number; lane: number; high: boolean; variety: PepperVariety }
 export interface RunState {
   id: string;
   sequence: number;
   mm: number;
   lane: number;
-  position?: Fix;
-  heading: number;
-  speed: number;
-  gpsStatus?: string;
-  drops?: Drop[];
+  limitMM: number;
+  routeMM: number;
+  reverse: boolean;
+  speedMM: number;
+  jumpRemainingMS: number;
+  drops: Drop[];
   eligible: number[];
   claimed: Drop[];
   collected: number;
@@ -33,6 +33,8 @@ export interface TelegramApp {
   initData: string;
   ready(): void;
   expand(): void;
+  disableVerticalSwipes?(): void;
+  enableVerticalSwipes?(): void;
   openTelegramLink(url: string): void;
   isVersionAtLeast?(version: string): boolean;
   onEvent?(event: 'deviceOrientationChanged', callback: () => void): void;

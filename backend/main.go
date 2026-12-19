@@ -61,8 +61,13 @@ func main() {
 	app := fiber.New(fiber.Config{BodyLimit: 24 * 1024, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second})
 	s.routes(app)
 	if dir := os.Getenv("STATIC_DIR"); dir != "" {
+		entry := func(c fiber.Ctx) error {
+			c.Set("Cache-Control", "no-store")
+			return c.SendFile(filepath.Join(dir, "index.html"))
+		}
+		app.Get("/", entry)
+		app.Get("/index.html", entry)
 		app.Use(static.New(dir))
-		app.Get("/", func(c fiber.Ctx) error { return c.SendFile(filepath.Join(dir, "index.html")) })
 	}
 	addr := os.Getenv("LISTEN_ADDR")
 	if addr == "" {

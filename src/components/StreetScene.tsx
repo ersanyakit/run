@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { Map as WorldMap } from 'maplibre-gl';
+import type { ExpressionSpecification, Map as WorldMap } from 'maplibre-gl';
 import { arenaGeometry } from '../game/arenaGeometry';
 import type { VillageArena } from '../game/village';
 
@@ -28,7 +28,7 @@ export function StreetArenas({ map, arenas }: { map: WorldMap; arenas?: VillageA
   return null;
 }
 
-export function StreetScene({ map }: { map: WorldMap }) {
+export function StreetScene({ map, runnerView = false }: { map: WorldMap; runnerView?: boolean }) {
   useEffect(() => {
     if (!map.getSource('openmaptiles')) return;
     const buildings = 'walk-buildings';
@@ -53,13 +53,18 @@ export function StreetScene({ map }: { map: WorldMap }) {
       paint: { 'line-color': '#f8edb2', 'line-opacity': .82, 'line-width': ['interpolate', ['exponential',2],['zoom'], 14,.15,18,1.7,21,13.6],
         'line-dasharray': [4,5] },
     });
+    const heightLimit = runnerView ? 22 : 40;
+    const roof: ExpressionSpecification = ['min', heightLimit, ['max', 2, ['to-number', ['get', 'render_height'], 6]]];
     map.addLayer({ id: buildings, type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+      ...(runnerView ? { filter: ['!=', ['to-string', ['get', 'hide_3d']], 'true'] as const } : {}),
       paint: {
         'fill-extrusion-color': ['interpolate', ['linear'], ['to-number', ['get', 'render_height'], 6],
           0, '#f7e6b4', 7, '#a0e5d7', 13, '#8dcad4', 24, '#8aaed4'],
-        'fill-extrusion-height': ['min', 40, ['max', 2, ['to-number', ['get', 'render_height'], 6]]],
-        'fill-extrusion-base': ['to-number', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': .96, 'fill-extrusion-vertical-gradient': true,
+        'fill-extrusion-height': ['min', heightLimit, ['max', 2, ['to-number', ['get', 'render_height'], 6]]],
+        'fill-extrusion-base': runnerView
+          ? ['max', 0, ['min', ['-', roof, .5], ['to-number', ['get', 'render_min_height'], 0]]]
+          : ['to-number', ['get', 'render_min_height'], 0],
+        'fill-extrusion-opacity': runnerView ? 1 : .96, 'fill-extrusion-vertical-gradient': true,
       },
     });
     return () => {
@@ -67,6 +72,6 @@ export function StreetScene({ map }: { map: WorldMap }) {
       hidden.forEach((id, i) => { if (map.getLayer(id)) map.setLayoutProperty(id,'visibility',visibility[i]); });
       for (const id of [...layers, road, buildings]) if (map.getLayer(id)) map.removeLayer(id);
     };
-  }, [map]);
+  }, [map, runnerView]);
   return null;
 }

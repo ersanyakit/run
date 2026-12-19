@@ -21,7 +21,7 @@ type publicPlayer struct {
 }
 
 func playerView(p Player) publicPlayer {
-	return publicPlayer{ID: fmt.Sprint(p.ID), Name: p.Name, Photo: p.Photo, BestMM: p.GPSBestMM, Earned: p.Earned}
+	return publicPlayer{ID: fmt.Sprint(p.ID), Name: p.Name, Photo: p.Photo, BestMM: p.BestMM, Earned: p.Earned}
 }
 func publicError(err error) string {
 	for _, known := range []error{errAuth, errPacket, errBalance, errRun, errInput} {
@@ -92,7 +92,7 @@ func (s *service) routes(app *fiber.App) {
 	})
 	member.Get("/leaderboard", func(c fiber.Ctx) error {
 		var rows []Player
-		if err := s.db.Where("gps_best_mm > 0").Order("gps_best_mm DESC, id ASC").Limit(50).Find(&rows).Error; err != nil {
+		if err := s.db.Where("best_mm > 0").Order("best_mm DESC, id ASC").Limit(50).Find(&rows).Error; err != nil {
 			return fail(c, 503, err)
 		}
 		list := make([]publicPlayer, 0, len(rows))

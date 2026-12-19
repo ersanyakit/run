@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, CircleUserRound, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, CircleUserRound, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone, ArrowUp, RotateCcw } from 'lucide-react';
 import valley from '../assets/images/landing/pepper-valley.avif';
 import { getFruitBadge } from '../game/cropArt';
 import { PepperVariety, PEPPERS } from '../game/peppers';
 import { featureFlags } from '../featureFlags';
 import { call, savedToken, saveToken, telegramApp, type Drop, type Player, type Profile } from './api';
+import { defaultCourse, locateNeighborhood, neighborhoodCourse, type Course } from './course';
 import { RunTrack } from './RunTrack';
 import { runHaptic, runSound, setRunSound, unlockRunSound } from './sound';
 import { useRunner } from './useRunner';
@@ -34,7 +35,8 @@ function PepperStories({ peppers, selected, onSelect }: {
               disabled={!quantity} aria-pressed={selected === kind} aria-label={pepper.name + ', ' + quantity + ' available'}>
               {content}
             </button>
-          : content}
+          : <button className="telegram-story-action" type="button" aria-label={pepper.name + ', ' + quantity + ' in your bag'}
+              onClick={() => { void unlockRunSound().then(() => runSound('pepper')); runHaptic('start'); }}>{content}</button>}
       </li>;
     })}
   </ul>;
@@ -56,7 +58,12 @@ export default function TelegramRunner() {
   const [status, setStatus] = useState('Signing in to Telegram…');
   const [notice, setNotice] = useState('');
   const [screen, setScreen] = useState<Screen>('home');
-  const [runMode, setRunMode] = useState<'practice' | 'gps'>('practice');
+  const [course, setCourse] = useState<Course>();
+  const [courseNote, setCourseNote] = useState('');
+  const startEpoch = useRef(0);
+  const pickupOrigin = useRef<((drop: Drop) => { x: number; y: number } | undefined) | undefined>(undefined);
+  const bag = useRef<HTMLDivElement>(null);
+  const effects = useRef<HTMLDivElement>(null);
   const [board, setBoard] = useState<Player[]>([]);
   const [boardStatus, setBoardStatus] = useState('');
   const [reward, setReward] = useState<Drop>();
@@ -66,7 +73,7 @@ export default function TelegramRunner() {
   const [stopping, setStopping] = useState(false);
   const [muted, setMuted] = useState(false);
   const [tiltControls, setTiltControls] = useState(false);
-  const [pitch, setPitch] = useState(74);
+  const [pitch, setPitch] = useState(68);
   const [controlsNote, setControlsNote] = useState('');
 
   const signIn = useCallback(async () => {
@@ -106,33 +113,73 @@ export default function TelegramRunner() {
     });
   }, [token]);
 
-  const runner = useRunner(token, screen === 'run' && !!token ? runMode : false, drop => {
+  const runner = useRunner(token, screen === 'run' && token ? course : undefined, drop => {
     setReward(drop);
     runHaptic('pepper');
     runSound('pepper');
+    const target = bag.current;
+    const layer = effects.current;
+    if (!target || !layer) return;
+    const bounce = () => target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.19)', offset: .45 }, { transform: 'scale(1)' }], { duration: 300 });
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { bounce(); return; }
+    const rect = target.getBoundingClientRect();
+    const source = pickupOrigin.current?.(drop);
+    const x = Math.max(22, Math.min(innerWidth - 22, source?.x ?? innerWidth * .5));
+    const y = Math.max(100, Math.min(innerHeight - 105, source?.y ?? innerHeight * .60));
+    const endX = rect.left + rect.width * .5 - x;
+    const endY = rect.top + rect.height * .5 - y;
+    const burst = document.createElement('span');
+    burst.className = 'telegram-claim-ripple';
+    burst.style.left = x + 'px';
+    burst.style.top = y + 'px';
+    const fruit = document.createElement('span');
+    fruit.className = 'telegram-claim-flight telegram-pepper-bubble';
+    fruit.style.left = x + 'px';
+    fruit.style.top = y + 'px';
+    const image = document.createElement('img');
+    image.src = getFruitBadge(drop.variety) ?? '';
+    image.alt = '';
+    fruit.append(image);
+    layer.append(burst, fruit);
+    const fly = fruit.animate([
+      { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+      { transform: `translate(-50%,-50%) translate(${endX * .20 + 16}px,${endY * .27 - 25}px) scale(1.22)`, opacity: 1, offset: .34 },
+      { transform: `translate(-50%,-50%) translate(${endX}px,${endY}px) scale(.3)`, opacity: 0 },
+    ], { duration: 510, easing: 'cubic-bezier(.2,.68,.38,1)', fill: 'both' });
+    fly.finished.then(() => { fruit.remove(); burst.remove(); bounce(); }, () => { fruit.remove(); burst.remove(); });
   }, () => {
     runHaptic('finish');
     runSound('finish');
     setStopping(false);
     setTiltControls(false);
+    setCourse(undefined);
     setScreen('home');
     reloadProfile();
   });
-  const { turn } = runner;
+  const { turn, jump, turnBack } = runner;
   useEffect(() => {
     if (screen !== 'run') return;
     const onKey = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
-      if (!['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'].includes(key)) return;
+      if (!['arrowleft','arrowright','arrowup','arrowdown','a','d','w','s',' '].includes(key)) return;
+      const target = event.target;
+      if (target instanceof HTMLElement &&
+          (target.closest('input,textarea,select') || (key === ' ' && target.closest('button')))) return;
       event.preventDefault();
       if (event.repeat) return;
       if (key === 'a' || key === 'arrowleft') turn(-1);
       else if (key === 'd' || key === 'arrowright') turn(1);
-      else setPitch(previous => Math.max(48, Math.min(74, previous + (key === 'w' || key === 'arrowup' ? 8 : -8))));
+      else if (key === 's' || key === 'arrowdown') turnBack();
+      else jump();
     };
+    const telegram = window.Telegram?.WebApp;
+    telegram?.disableVerticalSwipes?.();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [screen, turn]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      telegram?.enableVerticalSwipes?.();
+    };
+  }, [screen, turn, jump, turnBack]);
 
   const enableTilt = async () => {
     if (tiltControls) { setTiltControls(false); setControlsNote(''); return; }
@@ -156,7 +203,7 @@ export default function TelegramRunner() {
     let active = true;
     const acceptOrientation = (beta: number | null, gamma: number | null) => {
       if (!active || document.hidden || beta === null || gamma === null || !Number.isFinite(beta) || !Number.isFinite(gamma)) return;
-      const angle = window.screen.orientation?.angle ?? 0;
+      const angle = ((window.screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
       const roll = angle === 90 ? beta : angle === 270 ? -beta : gamma;
       if (neutral === undefined) {
         neutral = roll;
@@ -165,8 +212,8 @@ export default function TelegramRunner() {
         return;
       }
       const delta = roll - neutral;
-      if (Math.abs(delta) < 7) armed = true;
-      if (Math.abs(delta) >= 15 && armed) { turn(Math.sign(delta)); armed = false; }
+      if (Math.abs(delta) < 6) armed = true;
+      if (Math.abs(delta) >= 11 && armed) { turn(Math.sign(delta)); armed = false; }
     };
     const orientation = (event: DeviceOrientationEvent) => acceptOrientation(event.beta, event.gamma);
     const telegram = window.Telegram?.WebApp;
@@ -240,7 +287,9 @@ export default function TelegramRunner() {
   };
   const leaveRun = () => {
     if (!runner.state || runner.issue || stopping) {
+      startEpoch.current++;
       setStopping(false);
+      setCourse(undefined);
       open('home');
       reloadProfile();
       return;
@@ -248,18 +297,39 @@ export default function TelegramRunner() {
     setStopping(true);
     runner.stop();
   };
-  const startRun = (mode: 'practice' | 'gps') => {
-    setRunMode(mode);
+  const useDefaultCourse = () => {
+    startEpoch.current++;
+    setCourseNote('Running in Kadıköy. Allow location access to run near you next time.');
+    setCourse(defaultCourse);
+  };
+  const startRun = async () => {
+    const epoch = ++startEpoch.current;
     setReward(undefined);
     setStopping(false);
-    setTiltControls(false);
+    setCourse(undefined);
     setControlsNote('');
-    setPitch(74);
+    setPitch(68);
+    setCourseNote('Finding streets near you…');
     void unlockRunSound().then(() => runSound('start'));
     runHaptic('start');
+    // Native tilt starts with the same user gesture. Swiping works with tilt off.
+    if (window.Telegram?.WebApp.isVersionAtLeast?.('8.0')) void enableTilt();
     open('run');
+    const position = await locateNeighborhood();
+    if (startEpoch.current !== epoch) return;
+    if (!position) { useDefaultCourse(); return; }
+    let wait: number | undefined;
+    const nearby = await Promise.race([
+      neighborhoodCourse(position).catch(() => undefined),
+      new Promise<undefined>(resolve => { wait = window.setTimeout(() => resolve(undefined), 4700); }),
+    ]);
+    if (wait !== undefined) window.clearTimeout(wait);
+    if (startEpoch.current !== epoch) return;
+    if (nearby) {
+      setCourse(nearby);
+      setCourseNote('');
+    } else useDefaultCourse();
   };
-
   const total = Object.values(profile?.peppers ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0);
 
   return <main className="telegram-shell" data-screen={screen} style={{ '--runner-backdrop': `url("${valley}")` } as React.CSSProperties}>
@@ -288,18 +358,16 @@ export default function TelegramRunner() {
       {profile && screen === 'home' && <>
         <section className="telegram-card telegram-home">
           <p className="telegram-kicker">The pepper trail</p>
-          <h1>Run outside.<br /><em>Find peppers.</em></h1>
-          <p className="telegram-welcome">Welcome gift · 10 of each pepper</p>
+          <h1>Your streets.<br /><em>Your run.</em></h1>
+          <p className="telegram-welcome">Run your neighborhood. Collect peppers along the way.</p>
         <div className="telegram-stats">
             <span>Best distance <strong>{formatDistance(profile.player.bestMM)}</strong></span>
             <span>Peppers in my bag <strong>{total}</strong></span>
           </div>
-          <button className="telegram-primary" onClick={() => startRun('practice')}>
+          <button className="telegram-primary" onClick={() => void startRun()}>
             <Play size={19} fill="currentColor" /> Start run
           </button>
-          <button className="telegram-secondary telegram-gps-start" onClick={() => startRun('gps')}>
-            <Footprints size={17} /> GPS run
-          </button>
+
         </section>
       </>}
 
@@ -314,41 +382,37 @@ export default function TelegramRunner() {
       )}
 
       {profile && screen === 'run' && <section className="telegram-game">
-        <RunTrack lane={runner.lane} pitch={pitch} latest={runner.latest} gps={runner.location} turn={runner.turn} />
+        {course && <RunTrack course={course} lane={runner.lane} pitch={pitch} latest={runner.latest} jumpAt={runner.jumpAt}
+          pickupOrigin={pickupOrigin} turn={runner.turn} jump={runner.jump} turnBack={runner.turnBack} />}
+        <div className="telegram-claim-layer" ref={effects} aria-hidden="true" />
         <div className="telegram-run-hud">
           <div><Footprints size={18} /> <strong>{formatDistance(runner.state?.mm ?? 0)}</strong></div>
-          <div aria-label="Peppers collected">
+          <div ref={bag} aria-label="Peppers collected">
             {reward ? <img src={getFruitBadge(reward.variety)} alt={PEPPERS[reward.variety].name} /> : <Gift size={18} />}
             <strong>{runner.state?.collected ?? 0}</strong>
           </div>
           <button className="telegram-tilt" type="button" aria-label="Tilt controls" aria-pressed={tiltControls} onClick={() => void enableTilt()}><Smartphone size={17} /></button>
           <button className="telegram-stop" onClick={leaveRun} aria-label="Finish run"><Square size={17} fill="currentColor" /></button>
         </div>
-        {reward && <div className="telegram-pickup" key={reward.number} aria-label="Pepper collected">
-          <img src={getFruitBadge(reward.variety)} alt="" /><strong>+1</strong>
-        </div>}
-        {runMode === 'gps' && (!runner.state?.position || runner.issue || runner.permissionDenied) && <div className="telegram-run-setup">
-          <strong>{runner.issue || runner.gpsIssue || runner.state?.gpsStatus || 'Waiting for a road match…'}</strong>
-          <div>
-            {runner.permissionDenied && <button type="button" onClick={runner.locationSettings}>Location settings</button>}
-            {runner.issue
-              ? <button type="button" onClick={runner.reconnect}>Reconnect</button>
-              : <button type="button" onClick={runner.retryGPS}>Retry GPS</button>}
-            <button type="button" onClick={() => startRun('practice')}>Play the map run</button>
-          </div>
+        {(!course || runner.issue) && <div className="telegram-run-setup">
+          <strong>{course ? runner.issue : courseNote}</strong>
+          <div>{course ? <button type="button" onClick={runner.reconnect}>Reconnect</button>
+            : <button type="button" onClick={useDefaultCourse}>Run in Kadıköy now</button>}</div>
         </div>}
         <div className="telegram-run-note" role="status">
-          {stopping ? 'Saving your run…' : runner.issue || runner.gpsIssue || runner.state?.gpsStatus || controlsNote || (runMode === 'practice' ? 'Map run · Swipe or use A / D' : !runner.state?.position ? 'Waiting for GPS…' : 'Swipe or use A / D to switch lanes')}
+          {stopping ? 'Saving your run…' : runner.issue || controlsNote || courseNote || 'Swipe to steer · Swipe up to jump'}
         </div>
         <div className="telegram-controls">
           <button onClick={() => runner.turn(-1)} aria-label="Move left"><ArrowLeft /></button>
+          <button onClick={runner.turnBack} aria-label="Turn back"><RotateCcw size={20} /></button>
+          <button onClick={runner.jump} aria-label="Jump"><ArrowUp /></button>
           <button onClick={() => runner.turn(1)} aria-label="Move right"><ArrowRight /></button>
         </div>
       </section>}
 
       {profile && screen === 'rank' && <section className="telegram-card telegram-table">
         <h1>Leaderboard</h1>
-        <p>Ranked by longest GPS run.</p>
+        <p>Ranked by longest run.</p>
         {boardStatus && <p role="status">{boardStatus}</p>}
         <ol>{board.map((player, index) => <li key={player.id} data-self={player.id === profile.player.id}>
           <span>{index + 1}</span><Avatar player={player} /><strong>{player.name}</strong><span>{formatDistance(player.bestMM)}</span>
@@ -389,6 +453,10 @@ export default function TelegramRunner() {
         <button aria-current={screen === 'rank' ? 'page' : undefined} onClick={() => open('rank')}><Trophy /> Rankings</button>
         <button aria-current={screen === 'invite' ? 'page' : undefined} onClick={() => open('invite')}><Gift /> Invite</button>
       </nav>}
+      {screen !== 'run' && <div className="telegram-map-credits">
+        Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
+        {' · '}© <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
+      </div>}
     </div>
   </main>;
 }

@@ -1,6 +1,6 @@
 # HABAFARM RUN
 
-Telegram Mini App for a real-world GPS pepper runner. Players can collect in-game peppers, compare their longest run and share pepper packets.
+Telegram Mini App for a runner set on real-world streets. Players can collect in-game peppers, compare their longest run and share pepper packets.
 
 ## Local development
 
@@ -17,8 +17,9 @@ Set the bot webhook to `/telegram/webhook` using the configured `TELEGRAM_WEBHOO
 
 ## Game rules
 
-- The server verifies signed Telegram login data and issues a session. The frontend sends lane changes and pickup claims through Fiber Socket.IO. The server checks recent, accurate GPS samples against mapped roads and rejects position jumps. Distance is awarded for accepted GPS movement. Lane controls affect the 3D character and pepper reach. GPS and sensor accuracy depend on the device. Server-issued peppers are retired after passage during that run.
-- Start run opens an unranked map run immediately. GPS run records validated physical distance and credits the pepper bag. The leaderboard ranks each player by their longest GPS run. Pepper balances are maintained per variety. Every account receives 10 of each pepper once.
+- On Start run, the app asks for an approximate starting location and creates a route along mapped roads there. If location is unavailable, the player can start in Kadıköy. Once the route loads, the avatar runs in-game and the app stops requesting device location.
+- The server verifies Telegram login and drives in-game distance and speed over Fiber Socket.IO. Lane, jump, turn and pickup inputs go through the same connection. Passed peppers stay retired during a run. Leaderboards count in-game distance.
+- Swipe left/right, tilt your phone, or use A/D to change lanes. Swipe up, W, or Space to jump. Swipe down or S to turn back. Pepper balances are maintained per variety. Every account receives 10 of each pepper once.
 - A Pepper Invite sends one pepper chosen from the sender’s collection. The first eligible recipient can claim it. Packages expire after 24 hours and unused peppers return to the sender. The first verified registration through a referral credits the inviter 100 randomly selected peppers. The invite screen lists referred players.
 - The default build enables the Telegram runner. `VITE_ENABLE_LEGACY_FARM=true` selects the legacy farm build and its wallet and construction screens. Pepper invitations can be disabled with `FEATURE_PEPPER_PACKETS=false` on the backend and `VITE_ENABLE_PEPPER_INVITES=false` for the frontend.
 

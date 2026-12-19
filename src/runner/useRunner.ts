@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { makePracticeState, practiceLength, practicePeppers } from './practice';
-import type { Drop, Fix, Reply, RunState } from './api';
+import type { Drop, Reply, RunState } from './api';
+import type { Course } from './course';
 
-export function useRunner(token: string, mode: false | 'gps' | 'practice', onReward: (drop: Drop) => void, onFinish: () => void) {
+export const jumpDuration = 720;
+
+export function useRunner(token: string, course: Course | undefined, onReward: (drop: Drop) => void, onFinish: () => void) {
   const [state, setState] = useState<RunState>();
   const [lane, setLane] = useState(1);
   const [issue, setIssue] = useState('');
-  const [gpsIssue, setGpsIssue] = useState('');
-  const [gpsAttempt, setGpsAttempt] = useState(0);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
-  const [gpsReady, setGpsReady] = useState(false);
-  const [permissionDenied, setPermissionDenied] = useState(false);
-  const location = useRef<Fix | undefined>(undefined);
   const desiredLane = useRef(1);
   const ending = useRef(false);
+  const jumpAt = useRef(-Infinity);
+  const jumpQueued = useRef(false);
+  const turnBackQueued = useRef(false);
   const latest = useRef<{ state: RunState; readAt: number } | undefined>(undefined);
   const notify = useRef(onReward);
   const finish = useRef(onFinish);
@@ -22,239 +22,118 @@ export function useRunner(token: string, mode: false | 'gps' | 'practice', onRew
   finish.current = onFinish;
 
   const turn = useCallback((direction: number) => {
-    if (!latest.current || ending.current) return;
+    if (ending.current) return;
     const chosen = Math.max(0, Math.min(2, desiredLane.current + direction));
-    if (chosen !== desiredLane.current) {
-      desiredLane.current = chosen;
-      setLane(chosen);
+    if (chosen === desiredLane.current) return;
+    desiredLane.current = chosen;
+    setLane(chosen);
+    try {
       const haptic = window.Telegram?.WebApp.HapticFeedback;
       if (haptic?.selectionChanged) haptic.selectionChanged();
       else if (haptic) haptic.impactOccurred('light');
       else navigator.vibrate?.(12);
-    }
+    } catch { /* Hardware feedback is optional. */ }
+  }, []);
+
+  const jump = useCallback(() => {
+    const now = performance.now();
+    if (ending.current || !latest.current || now - jumpAt.current < jumpDuration) return;
+    jumpAt.current = now;
+    jumpQueued.current = true;
+    try { window.Telegram?.WebApp.HapticFeedback?.impactOccurred('light'); } catch { /* Optional. */ }
+  }, []);
+  const turnBack = useCallback(() => {
+    if (latest.current && !ending.current) turnBackQueued.current = true;
   }, []);
   function stop() { ending.current = true; }
-
-  function retryGPS() {
-    setGpsAttempt(value => value + 1);
-  }
-  function locationSettings() {
-    const app = window.Telegram?.WebApp;
-    if (app?.isVersionAtLeast?.('8.0')) app.LocationManager?.openSettings?.();
-  }
   function reconnect() { setConnectionAttempt(value => value + 1); }
 
   useEffect(() => {
-    if (mode !== 'gps') return;
-    let active = true;
-    let watch: number | undefined;
-    let poll: number | undefined;
-    let fallback: number | undefined;
-    let nativeStarted = false;
-    let nativeDenied = false;
-    let browserDenied = false;
-    location.current = undefined;
-    setGpsReady(false);
-    setPermissionDenied(false);
-    setGpsIssue('Finding your location…');
-    const app = window.Telegram?.WebApp;
-    const manager = app?.isVersionAtLeast?.('8.0') ? app.LocationManager : undefined;
-    const reportDenied = () => {
-      if (!active || location.current) return;
-      if ((nativeDenied || !manager) && (browserDenied || !navigator.geolocation)) {
-        setPermissionDenied(true);
-        setGpsIssue('Location access is off. Enable it and try again.');
-      }
-    };
-    const save = (lat: number, lng: number, accuracy: number, timestamp: number) => {
-      if (!active || document.hidden || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      const previous = location.current;
-      if (previous && Date.now() - previous.timestamp < 4500 && previous.accuracy <= 32 && accuracy > 32) return;
-      if (previous && previous.timestamp > timestamp) return;
-      location.current = { lat, lng, accuracy, timestamp };
-      setGpsReady(accuracy > 0 && accuracy <= 32);
-      setPermissionDenied(false);
-      setGpsIssue(accuracy > 32 ? 'GPS is weak. Go outside to start recording.' : '');
-    };
-    const startBrowser = () => {
-      if (!active || watch !== undefined) return;
-      if (!navigator.geolocation) { browserDenied = true; reportDenied(); return; }
-      watch = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
-        save(coords.latitude, coords.longitude, coords.accuracy, timestamp);
-      }, error => {
-        browserDenied = error.code === error.PERMISSION_DENIED;
-        reportDenied();
-        if (!browserDenied && !location.current) setGpsIssue('Still looking for GPS. Try an open area.');
-      }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 });
-    };
-    if (manager) {
-      const pollNative = () => {
-        if (!active) return;
-        if (document.hidden) { poll = window.setTimeout(pollNative, 1800); return; }
-        manager.getLocation(fix => {
-          if (!active) return;
-          if (!fix) { nativeDenied = true; startBrowser(); reportDenied(); return; }
-          const accuracy = fix.horizontal_accuracy;
-          if (accuracy !== null && accuracy > 0) save(fix.latitude, fix.longitude, accuracy, Date.now());
-          if (accuracy === null || accuracy <= 0 || accuracy > 32) startBrowser();
-          poll = window.setTimeout(pollNative, 1600);
-        });
-      };
-      manager.init(() => {
-        if (!active || nativeStarted) return;
-        nativeStarted = true;
-        if (manager.isLocationAvailable) pollNative();
-        else { nativeDenied = true; startBrowser(); reportDenied(); }
-      });
-      fallback = window.setTimeout(() => {
-        if (!location.current) startBrowser();
-      }, 5500);
-    } else startBrowser();
-    return () => {
-      active = false;
-      if (watch !== undefined) navigator.geolocation.clearWatch(watch);
-      if (poll !== undefined) window.clearTimeout(poll);
-      if (fallback !== undefined) window.clearTimeout(fallback);
-      location.current = undefined;
-    };
-  }, [mode, gpsAttempt]);
-
-  useEffect(() => {
-    if (mode !== 'practice') return;
-    setIssue('');
-    setGpsIssue('');
-    setGpsReady(false);
-    setPermissionDenied(false);
-    setLane(1);
-    desiredLane.current = 1;
-    ending.current = false;
-    const drops = practicePeppers();
-    let current = makePracticeState(0, 1, drops, 0);
-    latest.current = { state: current, readAt: performance.now() };
-    setState(current);
-    let previous = performance.now();
-    let next = 0;
-    const timer = window.setInterval(() => {
-      if (ending.current || current.mm >= practiceLength) {
-        window.clearInterval(timer);
-        finish.current();
-        return;
-      }
-      const now = performance.now();
-      const elapsed = document.hidden ? 0 : Math.min(120, now - previous);
-      previous = now;
-      const distance = Math.min(practiceLength, current.mm + elapsed * 8);
-      let count = current.collected;
-      while (next < drops.length && drops[next].number * 11000 + 5000 <= distance) {
-        const pepper = drops[next++];
-        if (pepper.lane === desiredLane.current) { count++; notify.current(pepper.drop); }
-      }
-      current = makePracticeState(distance, desiredLane.current, drops.slice(next), count);
-      latest.current = { state: current, readAt: now };
-      setState(current);
-    }, 75);
-    return () => {
-      window.clearInterval(timer);
-      latest.current = undefined;
-    };
-  }, [mode]);
-
-  useEffect(() => {
-    if (mode !== 'gps') return;
-    setIssue('Connecting to the running server…');
+    if (!course) return;
+    setIssue('Connecting…');
     setState(undefined);
     latest.current = undefined;
     desiredLane.current = 1;
+    setLane(1);
     ending.current = false;
+    jumpAt.current = -Infinity;
+    jumpQueued.current = false;
+    turnBackQueued.current = false;
     const socket = io({
-      path: '/socket.io/',
-      transports: ['websocket', 'polling'],
-      tryAllTransports: true,
-      auth: { token },
-      reconnectionDelay: 600,
-      reconnectionDelayMax: 4500,
-      timeout: 4000,
+      path: '/socket.io/', transports: ['websocket', 'polling'], tryAllTransports: true,
+      auth: { token }, reconnectionDelay: 600, reconnectionDelayMax: 4500, timeout: 5000,
     });
     let active = true;
     let busy = false;
-    let sentFix = 0;
     let timeouts = 0;
     const apply = (reply: Reply) => {
-      if (reply.error || !reply.state) {
+      if (!reply.state) {
         setIssue(reply.error || 'Unable to connect the run.');
         if (reply.error) socket.disconnect();
         if (ending.current) finish.current();
         return;
       }
       const info = reply.state;
-      const previous = latest.current?.state;
-      if (!info.drops && previous?.id === info.id && !info.gpsStatus
-        && previous.position?.timestamp === info.position?.timestamp) {
-        const retired = new Set([...info.eligible, ...info.claimed.map(drop => drop.number)]);
-        info.drops = previous.drops?.filter(drop => !retired.has(drop.number));
+      if (latest.current && latest.current.state.reverse !== info.reverse) {
+        desiredLane.current = info.lane;
+        setLane(info.lane);
       }
       latest.current = { state: info, readAt: performance.now() };
       setState(info);
       setIssue('');
-      info.claimed.forEach(drop => notify.current(drop));
+      info.claimed.forEach(notify.current);
       if (info.closed) finish.current();
     };
     socket.on('runner.ready', () => {
       busy = true;
-      socket.timeout(5000).emit('run.start', {}, (err: Error | null, reply: Reply) => {
+      socket.timeout(5000).emit('run.start', { course: course.key, limitMM: course.lengthMM }, (err: Error | null, reply: Reply) => {
         busy = false;
         if (!active) return;
-        if (err) {
-          setIssue('Starting again when the connection returns…');
-          socket.disconnect().connect();
-          return;
-        }
-        timeouts = 0;
-        if (reply.state) {
+        if (err) { setIssue('Reconnecting…'); socket.disconnect().connect(); return; }
+        if (reply.state && latest.current) {
           desiredLane.current = reply.state.lane;
-          setLane(desiredLane.current);
+          setLane(reply.state.lane);
         }
         apply(reply);
       });
     });
     socket.on('disconnect', reason => {
-      if (!active) return;
-      setIssue(reason === 'io server disconnect' ? 'Session ended. Reconnect to continue.' : 'Reconnecting…');
+      if (active) setIssue(reason === 'io server disconnect' ? 'Run disconnected. Tap Reconnect.' : 'Reconnecting…');
     });
     socket.on('connect_error', () => { if (active) setIssue('Connection interrupted. Retrying…'); });
-    const interval = window.setInterval(() => {
-      if (!active || !socket.connected || busy || !latest.current || (document.hidden && !ending.current)) return;
+    const timer = window.setInterval(() => {
+      if (!active || !socket.connected || busy || !latest.current) return;
       const current = latest.current.state;
-      const lastClaim = ending.current && current.eligible.length > 0;
-      const fix = !document.hidden && location.current && location.current.timestamp !== sentFix
-        ? location.current : undefined;
+      const lastClaim = current.eligible.length > 0;
+      const endingNow = ending.current;
+      const sendingJump = jumpQueued.current;
+      const sendingTurn = turnBackQueued.current;
+      const requestedLane = current.lane + Math.sign(desiredLane.current - current.lane);
       busy = true;
-      socket.timeout(3500).emit('run.tick', {
-        id: current.id, sequence: current.sequence + 1, lane: desiredLane.current,
-        fix, claim: current.eligible, finish: ending.current && !lastClaim,
+      socket.timeout(3000).emit('run.tick', {
+        id: current.id, sequence: current.sequence + 1, lane: requestedLane,
+        jump: sendingJump, turn: sendingTurn, claim: current.eligible, finish: endingNow && !lastClaim,
       }, (err: Error | null, reply: Reply) => {
         busy = false;
         if (!active) return;
         if (err) {
           timeouts++;
           if (timeouts >= 2) setIssue('Waiting for the connection…');
-          if (timeouts >= 3) {
-            timeouts = 0;
-            socket.disconnect().connect();
-          }
+          if (timeouts >= 3) { timeouts = 0; socket.disconnect().connect(); }
           return;
         }
         timeouts = 0;
-        if (fix && reply.state) sentFix = fix.timestamp;
+        if (sendingJump && reply.state && reply.state.sequence > current.sequence) jumpQueued.current = false;
+        if (sendingTurn && reply.state && reply.state.sequence > current.sequence) turnBackQueued.current = false;
         apply(reply);
       });
-    }, 400);
+    }, 155);
     return () => {
       active = false;
-      window.clearInterval(interval);
+      window.clearInterval(timer);
       socket.disconnect();
       latest.current = undefined;
     };
-  }, [mode, token, connectionAttempt]);
-  return { state, lane, latest, location, issue, gpsIssue, gpsReady, permissionDenied, retryGPS, locationSettings, reconnect, turn, stop };
+  }, [course, token, connectionAttempt]);
+  return { state, lane, latest, issue, jumpAt, turn, turnBack, jump, stop, reconnect };
 }

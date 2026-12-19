@@ -60,13 +60,12 @@
 @keyframes telegram-pepper-fly { from { transform: translate(-50%,0) scale(1); opacity: 1; } to { transform: translate(-95%,-18vh) scale(.7); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .telegram-pickup { animation-name: telegram-pepper-fade; } }
 @keyframes telegram-pepper-fade { from { opacity: 1; } to { opacity: 0; } }
-.telegram-real-map { position: absolute; inset: 0; }
-.telegram-map-sky { position: absolute; top: 0; width: 100%; height: var(--telegram-sky-height,38%); object-fit: cover; object-position: center 65%; mask-image: linear-gradient(black 81%, transparent); z-index: 1; pointer-events: none; }
+.telegram-real-map { position: absolute; inset: 0; z-index: 1; }
+.telegram-map-sky { position: absolute; top: 0; width: 100%; height: var(--telegram-sky-height,38%); object-fit: cover; object-position: center 65%; mask-image: linear-gradient(black 87%, transparent); z-index: 0; pointer-events: none; }
 .telegram-map-runner { width: 1px; height: 1px; pointer-events: none; z-index: 2; }
 .telegram-map-runner .telegram-avatar { display: block; left: -52px; top: auto; bottom: -6px; width: 104px; transform: none; }
 .telegram-map-runner::before { position: absolute; left: -22px; top: -9px; width: 44px; height: 18px; background: radial-gradient(ellipse,#172219c9,transparent 72%); content: ''; }
 .telegram-map-runner[data-fallback=true]::after { content: '●'; position: absolute; inset: auto auto 0 -7px; color: #ffb772; font-size: 18px; }
-.telegram-map-credit { position: absolute; z-index: 2; right: 8px; bottom: 3px; color: #fff0d8; background: #141b15b7; font-size: 9px; padding: 1px 5px; border-radius: 4px; }
 .telegram-pepper-bubble {
   box-sizing: border-box;
   display: grid;
@@ -127,3 +126,26 @@
 @media(prefers-reduced-motion:reduce) {
   .telegram-story-action .telegram-story-ring { transition: none; }
 }
+
+.telegram-runner-body { position:absolute; inset:0; }
+.telegram-avatar-sprite { display:none; position:absolute; width:104px; height:149px; left:-52px; bottom:-6px; background-size:1200% 100%; }
+.telegram-map-runner[data-fallback=true] .telegram-avatar { display:none; }
+.telegram-map-runner[data-fallback=true] .telegram-avatar-sprite { display:block; }
+.telegram-map-runner[data-running=true] .telegram-avatar-sprite { animation: telegram-run-sprite .612s steps(11) infinite; }
+@keyframes telegram-run-sprite { to { background-position:100% 0; } }
+.telegram-track button.telegram-pepper-bubble { cursor:pointer; pointer-events:auto; padding:0; }
+.telegram-track button.telegram-pepper-bubble[data-high=true] { box-shadow: 0 0 12px #ffb650a4; }
+.telegram-claim-layer { position:fixed; inset:0; pointer-events:none; z-index:6; }
+.telegram-claim-flight { position:fixed; z-index:7; pointer-events:none; }
+.telegram-claim-ripple { position:fixed; width:35px; height:35px; border:2px solid #ffca77; border-radius:50%; pointer-events:none; animation:telegram-claim-ripple .43s ease-out both; }
+@keyframes telegram-claim-ripple {
+  from { transform:translate(-50%,-50%) scale(.6); opacity:1; box-shadow: 0 0 11px #ffa34b; }
+  to { transform:translate(-50%,-50%) scale(2.4); opacity:0; }
+}
+.telegram-controls { bottom:38px; }
+.telegram-controls button { width:47px; height:47px; }
+.telegram-controls button:active { transform:scale(.9); background:#6b421f; }
+.telegram-run-note { bottom:10px; left:12px; right:12px; }
+
+.telegram-track { isolation: isolate; }
+.telegram-controls, .telegram-run-note { z-index: 5; }

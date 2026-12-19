@@ -51,6 +51,12 @@ type Run struct {
 	LastTick      time.Time
 	StartedAt     time.Time
 	GPS           bool
+	CourseKey     string `gorm:"size:48"`
+	LimitMM       int64
+	JumpedAt      time.Time
+	RouteMM       int64
+	Reverse       bool
+	TurnedAt      time.Time
 	FixAt         int64
 	LastGPSAt     time.Time
 	Latitude      float64
