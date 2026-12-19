@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -23,6 +24,8 @@ type Player struct {
 	BestMM     int64  `gorm:"index"`
 	TotalMM    int64
 	Earned     int64 `gorm:"index"`
+	GPSBestMM  int64 `gorm:"index"`
+	GPSTotalMM int64
 	CreatedAt  time.Time
 }
 type Session struct {
@@ -47,12 +50,23 @@ type Run struct {
 	Lane          int
 	LastTick      time.Time
 	StartedAt     time.Time
+	GPS           bool
+	FixAt         int64
+	LastGPSAt     time.Time
+	Latitude      float64
+	Longitude     float64
+	Heading       float64
+	Speed         float64
 	ClosedAt      *time.Time
 }
 type RunDrop struct {
-	RunID   string `gorm:"primaryKey;size:32"`
-	Number  int64  `gorm:"primaryKey;autoIncrement:false"`
-	Claimed bool
+	RunID     string `gorm:"primaryKey;size:32"`
+	Number    int64  `gorm:"primaryKey;autoIncrement:false"`
+	Variety   string `gorm:"size:24"`
+	Latitude  float64
+	Longitude float64
+	Eligible  bool
+	Claimed   bool
 }
 type Packet struct {
 	Code      string `gorm:"size:32;primaryKey"`
@@ -68,6 +82,23 @@ type PacketClaim struct {
 	CreatedAt time.Time
 }
 
+type WelcomeGrant struct {
+	PlayerID  int64 `gorm:"primaryKey;autoIncrement:false"`
+	CreatedAt time.Time
+}
+
+// The grant marker and all twelve inventory credits commit in one PostgreSQL statement.
+func welcome(tx *gorm.DB, playerID int64) error {
+	return tx.Exec(`WITH new_grants AS (
+   INSERT INTO welcome_grants (player_id,created_at)
+   SELECT id, CURRENT_TIMESTAMP FROM players WHERE (? = 0 OR id = ?)
+   ON CONFLICT (player_id) DO NOTHING RETURNING player_id
+ )
+ INSERT INTO holdings (player_id,variety,count)
+ SELECT player_id, variety, 10 FROM new_grants CROSS JOIN unnest(string_to_array(?, ',')) AS variety
+ ON CONFLICT (player_id,variety) DO UPDATE SET count = holdings.count + EXCLUDED.count`,
+		playerID, playerID, strings.Join(varieties, ",")).Error
+}
 func randomBytes(size int) []byte {
 	value := make([]byte, size)
 	if _, err := rand.Read(value); err != nil {

@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, CircleUserRound, Footprints, Gift, Play, Send, Square, Trophy } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleUserRound, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone } from 'lucide-react';
 import valley from '../assets/images/landing/pepper-valley.avif';
 import { getFruitBadge } from '../game/cropArt';
 import { PepperVariety, PEPPERS } from '../game/peppers';
 import { featureFlags } from '../featureFlags';
 import { call, savedToken, saveToken, telegramApp, type Drop, type Player, type Profile } from './api';
 import { RunTrack } from './RunTrack';
+import { runHaptic, runSound, setRunSound, unlockRunSound } from './sound';
 import { useRunner } from './useRunner';
 import './runner.css';
 
 type Screen = 'home' | 'run' | 'rank' | 'invite';
-const formatDistance = (mm: number) => new Intl.NumberFormat('tr-TR', {maximumFractionDigits:0}).format(mm / 1000) + ' m';
+const formatDistance = (mm: number) => new Intl.NumberFormat('en', {maximumFractionDigits:0}).format(mm / 1000) + ' m';
 const pepperKinds = Object.values(PepperVariety);
 
 function Avatar({ player }: { player: Player }) {
@@ -26,7 +27,7 @@ function Avatar({ player }: { player: Player }) {
 export default function TelegramRunner() {
   const [token, setToken] = useState('');
   const [profile, setProfile] = useState<Profile>();
-  const [status, setStatus] = useState('Telegram oturumu açılıyor…');
+  const [status, setStatus] = useState('Signing in to Telegram…');
   const [notice, setNotice] = useState('');
   const [screen, setScreen] = useState<Screen>('home');
   const [board, setBoard] = useState<Player[]>([]);
@@ -37,14 +38,18 @@ export default function TelegramRunner() {
   const [packetLink, setPacketLink] = useState('');
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [tiltControls, setTiltControls] = useState(false);
+  const [pitch, setPitch] = useState(74);
+  const [controlsNote, setControlsNote] = useState('');
 
   const signIn = useCallback(async () => {
-    setStatus('Telegram oturumu açılıyor…');
+    setStatus('Signing in to Telegram…');
     const telegram = await telegramApp();
     telegram?.ready();
     telegram?.expand();
     if (!telegram?.initData) {
-      setStatus('Koşuya katılmak için oyunu Telegram üzerinden aç.');
+      setStatus('Open the game in Telegram to start running.');
       return;
     }
     const previous = savedToken();
@@ -63,7 +68,7 @@ export default function TelegramRunner() {
       setNotice(data.notice || '');
       setStatus('');
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Telegram girişi tamamlanamadı.');
+      setStatus(error instanceof Error ? error.message : 'Unable to sign in with Telegram.');
     }
   }, []);
   useEffect(() => { void signIn(); }, [signIn]);
@@ -71,15 +76,19 @@ export default function TelegramRunner() {
   const reloadProfile = useCallback(() => {
     if (!token) return;
     void call<Profile>('me', token).then(setProfile).catch(() => {
-      setNotice('Profil güncellenemedi. Tekrar dene.');
+      setNotice('Unable to refresh your profile. Try again.');
     });
   }, [token]);
 
   const runner = useRunner(token, screen === 'run' && !!token, drop => {
     setReward(drop);
-    window.Telegram?.WebApp.HapticFeedback?.impactOccurred('light');
+    runHaptic('pepper');
+    runSound('pepper');
   }, () => {
+    runHaptic('finish');
+    runSound('finish');
     setStopping(false);
+    setTiltControls(false);
     setScreen('home');
     reloadProfile();
   });
@@ -87,23 +96,67 @@ export default function TelegramRunner() {
   useEffect(() => {
     if (screen !== 'run') return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const key = event.key.toLowerCase();
+      if (!['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'].includes(key)) return;
       event.preventDefault();
-      if (!event.repeat) turn(event.key === 'ArrowLeft' ? -1 : 1);
+      if (event.repeat) return;
+      if (key === 'a' || key === 'arrowleft') turn(-1);
+      else if (key === 'd' || key === 'arrowright') turn(1);
+      else setPitch(previous => Math.max(48, Math.min(74, previous + (key === 'w' || key === 'arrowup' ? 8 : -8))));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [screen, turn]);
 
+  const enableTilt = async () => {
+    if (tiltControls) { setTiltControls(false); setControlsNote(''); return; }
+    const sensor = window.DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> };
+    try {
+      if (!sensor || (sensor.requestPermission && await sensor.requestPermission() !== 'granted')) {
+        setControlsNote('Tilt is unavailable. Swipe or use A / D.');
+        return;
+      }
+      setTiltControls(true);
+      setControlsNote('Hold your phone level to calibrate tilt.');
+    } catch { setControlsNote('Tilt is unavailable. Swipe or use A / D.'); }
+  };
+  useEffect(() => {
+    if (screen !== 'run' || !tiltControls) return;
+    let neutral: number | undefined;
+    let armed = true;
+    let seen = false;
+    const orientation = (event: DeviceOrientationEvent) => {
+      if (document.hidden || event.gamma === null || event.beta === null) return;
+      const angle = window.screen.orientation?.angle ?? 0;
+      const roll = angle === 90 ? event.beta : angle === 270 ? -event.beta : event.gamma;
+      if (neutral === undefined) {
+        neutral = roll;
+        seen = true;
+        setControlsNote('Tilt to switch lanes.');
+        return;
+      }
+      const delta = roll - neutral;
+      if (Math.abs(delta) < 7) armed = true;
+      if (Math.abs(delta) >= 15 && armed) { turn(Math.sign(delta)); armed = false; }
+    };
+    window.addEventListener('deviceorientation',orientation);
+    const timeout = window.setTimeout(() => {
+      if (!seen) { setTiltControls(false); setControlsNote('No tilt sensor. Swipe or use A / D.'); }
+    }, 4000);
+    return () => {
+      window.removeEventListener('deviceorientation',orientation);
+      window.clearTimeout(timeout);
+    };
+  }, [screen,tiltControls,turn]);
   useEffect(() => {
     if (screen !== 'rank' || !token) return;
     let current = true;
-    setBoardStatus('Sıralama yükleniyor…');
+    setBoardStatus('Loading the leaderboard…');
     void call<{ players: Player[] }>('leaderboard', token).then(result => {
       if (!current) return;
       setBoard(result.players);
-      setBoardStatus(result.players.length ? '' : 'Henüz sıralamada kimse yok.');
-    }).catch(() => { if (current) setBoardStatus('Sıralama yüklenemedi.'); });
+      setBoardStatus(result.players.length ? '' : 'No runners on the leaderboard yet.');
+    }).catch(() => { if (current) setBoardStatus('Unable to load the leaderboard.'); });
     return () => { current = false; };
   }, [screen, token]);
 
@@ -121,10 +174,25 @@ export default function TelegramRunner() {
       const result = await call<{ link: string }>('pepper-invites', token, { variety, count });
       setPacketLink(result.link);
       reloadProfile();
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Biber daveti hazırlanamadı.'); }
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Unable to create a Pepper Invite.'); }
     finally { setSending(false); }
   };
-  const open = (next: Screen) => { setNotice(''); setScreen(next); };
+  const open = (next: Screen) => {
+    setNotice('');
+    setScreen(next);
+    if (next === 'invite') reloadProfile();
+  };
+  const moreReferrals = async () => {
+    if (!profile) return;
+    try {
+      const next = await call<{ players: Player[] }>('referrals?offset=' + profile.referredPlayers.length, token);
+      setProfile(current => {
+        if (!current) return current;
+        const known = new Set(current.referredPlayers.map(person => person.id));
+        return { ...current, referredPlayers: [...current.referredPlayers, ...next.players.filter(person => !known.has(person.id))] };
+      });
+    } catch { setNotice('Unable to load more referrals.'); }
+  };
   const leaveRun = () => {
     if (!runner.state || runner.issue || stopping) {
       setStopping(false);
@@ -142,36 +210,44 @@ export default function TelegramRunner() {
     <div className="telegram-content">
       <header className="telegram-header">
         <div className="telegram-brand"><Footprints size={19} /> HABAFARM <em>RUN</em></div>
+        <button className="telegram-audio" type="button" onClick={() => {
+          const next = !muted;
+          setMuted(next);
+          setRunSound(!next);
+          if (!next) void unlockRunSound().then(() => runSound('start'));
+        }} aria-label={muted ? 'Enable sound' : 'Mute sound'}>{muted ? <VolumeX size={19} /> : <Volume2 size={19} />}</button>
         {profile && <div className="telegram-identity"><Avatar player={profile.player} /><span>{profile.player.name}</span></div>}
       </header>
 
       {!profile && <section className="telegram-card telegram-entry">
-        <p className="telegram-kicker">Biber parkuru</p>
-        <h1>Hadi koş.</h1>
+        <p className="telegram-kicker">The pepper trail</p>
+        <h1>Ready to run?</h1>
         <p role="status">{status}</p>
-        <a className="telegram-primary" href="https://t.me/chilirun_bot?start=run"><Send size={17} /> Telegram’da aç</a>
-        <button className="telegram-plain" onClick={() => void signIn()}>Tekrar dene</button>
+        <a className="telegram-primary" href="https://t.me/chilirun_bot?start=run"><Send size={17} /> Open in Telegram</a>
+        <button className="telegram-plain" onClick={() => void signIn()}>Try again</button>
       </section>}
 
       {profile && notice && <p className="telegram-notice" role="status">{notice}</p>}
 
       {profile && screen === 'home' && <>
         <section className="telegram-card telegram-home">
-          <p className="telegram-kicker">Biber parkuru</p>
-          <h1>Koş.<br /><em>Biberleri topla.</em></h1>
-          <div className="telegram-stats">
-            <span>En iyi mesafe <strong>{formatDistance(profile.player.bestMM)}</strong></span>
-            <span>Çantamdaki biber <strong>{total}</strong></span>
+          <p className="telegram-kicker">The pepper trail</p>
+          <h1>Run outside.<br /><em>Find peppers.</em></h1>
+          <p className="telegram-welcome">Welcome gift · 10 of each pepper</p>
+        <div className="telegram-stats">
+            <span>Best distance <strong>{formatDistance(profile.player.bestMM)}</strong></span>
+            <span>Peppers in my bag <strong>{total}</strong></span>
           </div>
           <button className="telegram-primary" onClick={() => {
-            setReward(undefined); setStopping(false); open('run');
-          }}><Play size={19} fill="currentColor" /> Koşuya başla</button>
+            setReward(undefined); setStopping(false); setTiltControls(false); setControlsNote(''); setPitch(74);
+            void unlockRunSound().then(() => runSound('start')); runHaptic('start'); open('run');
+          }}><Play size={19} fill="currentColor" /> Start run</button>
         </section>
         <section className="telegram-card telegram-inventory">
-          <h2>Biberlerim</h2>
+          <h2>My peppers</h2>
           <div className="telegram-grid">
             {pepperKinds.map(kind => <div key={kind} title={PEPPERS[kind].name}>
-              <img src={getFruitBadge(kind)} alt={PEPPERS[kind].name} />
+              <span className="telegram-pepper-bubble"><img src={getFruitBadge(kind)} alt={PEPPERS[kind].name} /></span>
               <strong>{profile.peppers[kind] ?? 0}</strong>
             </div>)}
           </div>
@@ -179,27 +255,28 @@ export default function TelegramRunner() {
       </>}
 
       {profile && screen === 'run' && <section className="telegram-game">
-        <RunTrack lane={runner.lane} latest={runner.latest} turn={runner.turn} />
+        <RunTrack lane={runner.lane} pitch={pitch} latest={runner.latest} gps={runner.location} turn={runner.turn} />
         <div className="telegram-run-hud">
           <div><Footprints size={18} /> <strong>{formatDistance(runner.state?.mm ?? 0)}</strong></div>
           <div><img src={getFruitBadge(PepperVariety.Kapia)} alt="" /> <strong>{runner.state?.collected ?? 0}</strong></div>
-          <button className="telegram-stop" onClick={leaveRun} aria-label="Koşuyu bitir"><Square size={17} fill="currentColor" /></button>
+          <button className="telegram-tilt" type="button" aria-label="Tilt controls" aria-pressed={tiltControls} onClick={() => void enableTilt()}><Smartphone size={17} /></button>
+          <button className="telegram-stop" onClick={leaveRun} aria-label="Finish run"><Square size={17} fill="currentColor" /></button>
         </div>
-        {reward && <div className="telegram-pickup" key={reward.number} aria-label="Bir biber toplandı">
+        {reward && <div className="telegram-pickup" key={reward.number} aria-label="Pepper collected">
           <img src={getFruitBadge(reward.variety)} alt="" /><strong>+1</strong>
         </div>}
         <div className="telegram-run-note" role="status">
-          {stopping ? 'Koşu kaydediliyor…' : runner.issue || (!runner.state ? 'Parkur hazırlanıyor…' : 'Şerit değiştirmek için kaydır')}
+          {stopping ? 'Saving your run…' : runner.issue || runner.gpsIssue || runner.state?.gpsStatus || controlsNote || (!runner.state?.position ? 'Waiting for GPS…' : 'Swipe or use A / D to switch lanes')}
         </div>
         <div className="telegram-controls">
-          <button onClick={() => runner.turn(-1)} aria-label="Sola geç"><ArrowLeft /></button>
-          <button onClick={() => runner.turn(1)} aria-label="Sağa geç"><ArrowRight /></button>
+          <button onClick={() => runner.turn(-1)} aria-label="Move left"><ArrowLeft /></button>
+          <button onClick={() => runner.turn(1)} aria-label="Move right"><ArrowRight /></button>
         </div>
       </section>}
 
       {profile && screen === 'rank' && <section className="telegram-card telegram-table">
-        <h1>Lider tablosu</h1>
-        <p>En uzun tek koşuya göre sıralanır.</p>
+        <h1>Leaderboard</h1>
+        <p>Ranked by longest GPS run.</p>
         {boardStatus && <p role="status">{boardStatus}</p>}
         <ol>{board.map((player, index) => <li key={player.id} data-self={player.id === profile.player.id}>
           <span>{index + 1}</span><Avatar player={player} /><strong>{player.name}</strong><span>{formatDistance(player.bestMM)}</span>
@@ -207,31 +284,36 @@ export default function TelegramRunner() {
       </section>}
 
       {profile && screen === 'invite' && <section className="telegram-card telegram-invite">
-        <p className="telegram-kicker">Arkadaşlarınla koş</p>
-        <h1>Biber Daveti</h1>
-        <p>{profile.referrals} kişi davetinle katıldı.</p>
-        <button className="telegram-secondary" onClick={() => void share(profile.referralLink, 'HABAFARM RUN’da bana katıl!')}><Send size={17} /> Davet bağlantımı paylaş</button>
+        <p className="telegram-kicker">Run with friends</p>
+        <h1>Pepper Invite</h1>
+        <p>{profile.referrals} joined · 100 peppers per referral</p>
+        <button className="telegram-secondary" onClick={() => void share(profile.referralLink, 'Join me in HABAFARM RUN!')}><Send size={17} /> Share my referral link</button>
+        <h2>My referrals</h2>
+        {profile.referredPlayers?.length ? <ul className="telegram-referrals">
+          {profile.referredPlayers.map(person => <li key={person.id}><Avatar player={person} /><strong>{person.name}</strong><span>+100 peppers</span></li>)}
+        </ul> : <p>No referrals yet.</p>}
+        {profile.referredPlayers?.length < profile.referrals && <button className="telegram-secondary" onClick={() => void moreReferrals()}>Show more referrals</button>}
         {featureFlags.pepperInvites && profile.flags.pepperPackets && <>
           <hr />
-          <h2>Biber paketi gönder</h2>
-          <p>Çantandaki biberlerden paylaş. Her arkadaşın paketten bir adet alabilir.</p>
+          <h2>Send a pepper packet</h2>
+          <p>Share peppers from your bag. Each friend can claim one pepper.</p>
           <form onSubmit={event => { event.preventDefault(); void buildPacket(); }}>
-            <label>Biber çeşidi
+            <label>Pepper variety
               <select value={variety} onChange={event => { setVariety(event.target.value as PepperVariety); setCount(1); }}>
                 {pepperKinds.map(kind => <option key={kind} value={kind}>{PEPPERS[kind].name} · {profile.peppers[kind] ?? 0}</option>)}
               </select>
             </label>
-            <label>Adet<input type="number" min={1} max={Math.min(owned,20)} value={count} onChange={event => setCount(Number(event.target.value))} /></label>
-            <button className="telegram-primary" disabled={sending || count < 1 || count > Math.min(20, owned)}><Gift size={18} /> Paketi hazırla</button>
+            <label>Quantity<input type="number" min={1} max={Math.min(owned,20)} value={count} onChange={event => setCount(Number(event.target.value))} /></label>
+            <button className="telegram-primary" disabled={sending || count < 1 || count > Math.min(20, owned)}><Gift size={18} /> Create a packet</button>
           </form>
-          {packetLink && <button className="telegram-secondary" onClick={() => void share(packetLink, 'Sana HABAFARM RUN’da bir biber bıraktım 🌶️')}><Send size={17} /> Biber davetini paylaş</button>}
+          {packetLink && <button className="telegram-secondary" onClick={() => void share(packetLink, 'I sent you a pepper in HABAFARM RUN 🌶️')}><Send size={17} /> Share Pepper Invite</button>}
         </>}
       </section>}
 
-      {profile && screen !== 'run' && <nav className="telegram-nav" aria-label="Ana menü">
-        <button aria-current={screen === 'home' ? 'page' : undefined} onClick={() => open('home')}><Footprints /> Koşu</button>
-        <button aria-current={screen === 'rank' ? 'page' : undefined} onClick={() => open('rank')}><Trophy /> Sıralama</button>
-        <button aria-current={screen === 'invite' ? 'page' : undefined} onClick={() => open('invite')}><Gift /> Davet et</button>
+      {profile && screen !== 'run' && <nav className="telegram-nav" aria-label="Main menu">
+        <button aria-current={screen === 'home' ? 'page' : undefined} onClick={() => open('home')}><Footprints /> Run</button>
+        <button aria-current={screen === 'rank' ? 'page' : undefined} onClick={() => open('rank')}><Trophy /> Rankings</button>
+        <button aria-current={screen === 'invite' ? 'page' : undefined} onClick={() => open('invite')}><Gift /> Invite</button>
       </nav>}
     </div>
   </main>;

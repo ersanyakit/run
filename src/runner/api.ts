@@ -6,17 +6,23 @@ export interface Profile {
   peppers: Partial<Record<PepperVariety, number>>;
   referralLink: string;
   referrals: number;
+  referredPlayers: Player[];
   flags: { pepperPackets: boolean };
   token?: string;
   notice?: string;
 }
-export interface Drop { number: number; at: number; lane: number; variety: PepperVariety }
+export interface Fix { lat: number; lng: number; accuracy: number; timestamp: number }
+export interface Drop { number: number; lat: number; lng: number; variety: PepperVariety }
 export interface RunState {
   id: string;
   sequence: number;
   mm: number;
   lane: number;
-  drops: Drop[];
+  position?: Fix;
+  heading: number;
+  speed: number;
+  gpsStatus?: string;
+  drops?: Drop[];
   eligible: number[];
   claimed: Drop[];
   collected: number;
@@ -28,7 +34,17 @@ export interface TelegramApp {
   ready(): void;
   expand(): void;
   openTelegramLink(url: string): void;
-  HapticFeedback?: { impactOccurred(style: 'light' | 'medium'): void };
+  HapticFeedback?: {
+    impactOccurred(style: 'light' | 'medium'): void;
+    selectionChanged?(): void;
+    notificationOccurred?(type: 'success' | 'warning' | 'error'): void;
+  };
+  LocationManager?: {
+    isLocationAvailable: boolean;
+    init(callback: () => void): void;
+    getLocation(callback: (fix: { latitude: number; longitude: number; horizontal_accuracy: number | null } | null) => void): void;
+    openSettings?(): void;
+  };
 }
 declare global {
   interface Window { Telegram?: { WebApp: TelegramApp } }
@@ -68,6 +84,6 @@ export async function call<T>(path: string, token: string, body?: object): Promi
     signal: AbortSignal.timeout(8000),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'Sunucuya ulaşılamadı.');
+  if (!response.ok) throw new Error(result.error || 'The server is unavailable.');
   return result as T;
 }

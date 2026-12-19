@@ -20,9 +20,9 @@ import (
 var (
 	telegramName = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
 	inviteCode   = regexp.MustCompile(`^[A-Za-z0-9_-]{16}$`)
-	errAuth      = errors.New("Telegram oturumu doğrulanamadı")
-	errPacket    = errors.New("Biber daveti dolmuş, süresi geçmiş veya daha önce kullanılmış")
-	errBalance   = errors.New("Bu davet için yeterli biberin yok")
+	errAuth      = errors.New("Unable to verify your Telegram session.")
+	errPacket    = errors.New("This Pepper Invite is empty, expired, or already claimed.")
+	errBalance   = errors.New("You do not have enough peppers for this invite.")
 )
 
 type telegramUser struct {
@@ -109,6 +109,12 @@ func (s *service) login(raw, previousToken, invite string) (string, int64, strin
 			return insert.Error
 		}
 		first := insert.RowsAffected == 1
+		if first {
+			if err := welcome(tx, user.ID); err != nil {
+				return err
+			}
+			notice = "Welcome! You received 10 of every pepper."
+		}
 		if err := tx.Model(&Player{}).Where("id = ?", user.ID).Updates(map[string]any{"name": profile.Name, "photo": profile.Photo}).Error; err != nil {
 			return err
 		}
@@ -136,7 +142,7 @@ func (s *service) login(raw, previousToken, invite string) (string, int64, strin
 			owner, claimErr := claimPacket(tx, code, user.ID, now)
 			if claimErr == nil {
 				sender = owner
-				notice = "Biber davetin alındı."
+				notice = "You claimed a pepper from the invite."
 			} else if errors.Is(claimErr, errPacket) {
 				notice = errPacket.Error()
 			} else {
@@ -152,7 +158,10 @@ func (s *service) login(raw, previousToken, invite string) (string, int64, strin
 			}
 		}
 		if first && sender != 0 && sender != user.ID {
-			return tx.Model(&Player{}).Where("id = ?", user.ID).Update("referrer_id", sender).Error
+			if err := tx.Model(&Player{}).Where("id = ?", user.ID).Update("referrer_id", sender).Error; err != nil {
+				return err
+			}
+			return rewardReferral(tx, user.ID, sender)
 		}
 		return nil
 	})

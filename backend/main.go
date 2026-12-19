@@ -48,8 +48,14 @@ func main() {
 	pool.SetMaxOpenConns(16)
 	pool.SetMaxIdleConns(8)
 	pool.SetConnMaxLifetime(time.Hour)
-	if err := db.AutoMigrate(&Player{}, &Session{}, &Holding{}, &Run{}, &RunDrop{}, &Packet{}, &PacketClaim{}); err != nil {
-		log.Fatal("PostgreSQL migration failed")
+	if err := db.AutoMigrate(&Player{}, &Session{}, &Holding{}, &Run{}, &RunDrop{}, &Packet{}, &PacketClaim{}, &WelcomeGrant{}, &ReferralGrant{}); err != nil {
+		log.Fatalf("PostgreSQL migration failed: %v", err)
+	}
+	if err := welcome(db, 0); err != nil {
+		log.Fatal("Welcome inventory migration failed")
+	}
+	if err := backfillReferrals(db); err != nil {
+		log.Fatal("Referral rewards migration failed")
 	}
 	s := &service{db: db, botToken: token, botName: name, appName: appName, webhookSecret: os.Getenv("TELEGRAM_WEBHOOK_SECRET"), origin: origin.String(), packets: os.Getenv("FEATURE_PEPPER_PACKETS") != "false"}
 	app := fiber.New(fiber.Config{BodyLimit: 24 * 1024, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second})

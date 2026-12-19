@@ -1,70 +1,67 @@
 package main
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"strconv"
+	"math"
 	"time"
 
 	"github.com/gofiber/contrib/v3/socketio"
 	"github.com/gofiber/contrib/v3/websocket"
 	"github.com/gofiber/fiber/v3"
+	"github.com/paulmach/orb"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-const gapMM int64 = 12000
-const speedMM int64 = 8000
 const runLifetime = 30 * time.Minute
 
-var errRun = errors.New("Koşu kapandı. Yeni bir koşu başlat.")
-var errInput = errors.New("Koşu girdisi geçersiz")
+var errRun = errors.New("This run ended. Start a new run.")
+var errInput = errors.New("Invalid run update.")
 
 type drop struct {
-	Number  int64  `json:"number"`
-	At      int64  `json:"at"`
-	Lane    int    `json:"lane"`
-	Variety string `json:"variety"`
-}
-type runState struct {
-	ID        string  `json:"id"`
-	Sequence  int64   `json:"sequence"`
-	MM        int64   `json:"mm"`
-	Lane      int     `json:"lane"`
-	Drops     []drop  `json:"drops"`
-	Eligible  []int64 `json:"eligible"`
-	Claimed   []drop  `json:"claimed"`
-	Collected int64   `json:"collected"`
-	Closed    bool    `json:"closed"`
-}
-type tick struct {
-	ID       string  `json:"id"`
-	Sequence int64   `json:"sequence"`
-	Lane     int     `json:"lane"`
-	Claim    []int64 `json:"claim"`
-	Finish   bool    `json:"finish"`
+	Number  int64   `json:"number"`
+	Lat     float64 `json:"lat"`
+	Lng     float64 `json:"lng"`
+	Variety string  `json:"variety"`
 }
 
-func dropAt(run Run, n int64) drop {
-	data := mac(run.Seed, strconv.FormatInt(n, 10))
-	return drop{Number: n, At: n*gapMM + 2000 + int64(binary.BigEndian.Uint16(data[2:4])%4500),
-		Lane: int(data[0] % 3), Variety: varieties[int(data[1])%len(varieties)]}
+func (d drop) point() orb.Point { return orb.Point{d.Lng, d.Lat} }
+
+type runState struct {
+	ID        string    `json:"id"`
+	Sequence  int64     `json:"sequence"`
+	MM        int64     `json:"mm"`
+	Lane      int       `json:"lane"`
+	Position  *location `json:"position"`
+	Heading   float64   `json:"heading"`
+	Speed     float64   `json:"speed"`
+	GPSStatus string    `json:"gpsStatus,omitempty"`
+	Drops     []drop    `json:"drops,omitempty"`
+	Eligible  []int64   `json:"eligible"`
+	Claimed   []drop    `json:"claimed"`
+	Collected int64     `json:"collected"`
+	Closed    bool      `json:"closed"`
 }
-func snapshot(tx *gorm.DB, r Run, claimed []drop) (runState, error) {
+type tick struct {
+	ID       string    `json:"id"`
+	Sequence int64     `json:"sequence"`
+	Lane     int       `json:"lane"`
+	Fix      *location `json:"fix"`
+	Claim    []int64   `json:"claim"`
+	Finish   bool      `json:"finish"`
+}
+
+func snapshot(tx *gorm.DB, r Run, claimed []drop, drops []drop, status string) (runState, error) {
 	result := runState{ID: r.ID, Sequence: r.Sequence, MM: r.MM, Lane: r.Lane, Closed: r.ClosedAt != nil,
-		Drops: []drop{}, Eligible: []int64{}, Claimed: claimed}
+		Heading: r.Heading, Speed: r.Speed, GPSStatus: status, Eligible: []int64{}, Claimed: claimed, Drops: drops}
+	if r.FixAt != 0 {
+		result.Position = &location{Lat: r.Latitude, Lng: r.Longitude, Timestamp: r.FixAt}
+	}
 	if result.Claimed == nil {
 		result.Claimed = []drop{}
 	}
-	for n := r.MM / gapMM; n < r.MM/gapMM+9; n++ {
-		d := dropAt(r, n)
-		if d.At > r.MM {
-			result.Drops = append(result.Drops, d)
-		}
-	}
-	q := tx.Model(&RunDrop{}).Where("run_id = ?", r.ID)
-	if err := q.Where("claimed = false").Order("number").Limit(16).Pluck("number", &result.Eligible).Error; err != nil {
+	if err := tx.Model(&RunDrop{}).Where("run_id = ? AND claimed = false AND eligible = true", r.ID).Order("number").Limit(16).Pluck("number", &result.Eligible).Error; err != nil {
 		return result, err
 	}
 	err := tx.Model(&RunDrop{}).Where("run_id = ? AND claimed = true", r.ID).Count(&result.Collected).Error
@@ -85,7 +82,7 @@ func (s *service) startRun(id int64, socketID string) (runState, error) {
 				return err
 			}
 		}
-		if r.ID != "" && r.ClosedAt == nil && now.Sub(r.LastTick) <= 35*time.Second && now.Sub(r.StartedAt) < runLifetime {
+		if r.ID != "" && r.GPS && r.ClosedAt == nil && now.Sub(r.LastTick) <= 35*time.Second && now.Sub(r.StartedAt) < runLifetime {
 			// Resume at the same checkpoint. Time spent disconnected earns no distance.
 			r.LastTick = now
 			r.SocketID = socketID
@@ -98,7 +95,7 @@ func (s *service) startRun(id int64, socketID string) (runState, error) {
 					return err
 				}
 			}
-			r = Run{ID: randomID(18), PlayerID: id, Seed: randomBytes(32), Lane: 1, LastTick: now, StartedAt: now, SocketID: socketID}
+			r = Run{ID: randomID(18), PlayerID: id, Seed: randomBytes(32), Lane: 1, LastTick: now, StartedAt: now, SocketID: socketID, GPS: true}
 			if err := tx.Create(&r).Error; err != nil {
 				return err
 			}
@@ -106,7 +103,7 @@ func (s *service) startRun(id int64, socketID string) (runState, error) {
 				return err
 			}
 		}
-		state, err = snapshot(tx, r, nil)
+		state, err = snapshot(tx, r, nil, nil, "")
 		return err
 	})
 	return state, err
@@ -117,6 +114,27 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 		return state, errInput
 	}
 	now := time.Now().UTC()
+	var edges []roadEdge
+	status := ""
+	valid := input.Fix.valid(now)
+	var point orb.Point
+	if input.Fix != nil && !input.Finish {
+		if valid {
+			var lookupErr error
+			edges, lookupErr = mapRoads.get(input.Fix.point())
+			if lookupErr != nil {
+				status = "Road map unavailable. Retrying…"
+				valid = false
+			} else {
+				point, valid = nearRoad(input.Fix.point(), edges, min(13, max(6, input.Fix.Accuracy)))
+				if !valid {
+					status = "Move closer to a mapped road."
+				}
+			}
+		} else {
+			status = "Waiting for a more accurate GPS fix…"
+		}
+	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		player, err := lockPlayer(tx, id)
 		if err != nil {
@@ -129,52 +147,110 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 		if err := tx.First(&r, "id = ? AND player_id = ?", input.ID, id).Error; err != nil {
 			return err
 		}
-		if r.SocketID != socketID {
+		if r.SocketID != socketID || !r.GPS {
 			return errRun
 		}
 		if input.Sequence <= r.Sequence {
-			state, err = snapshot(tx, r, nil)
+			state, err = snapshot(tx, r, nil, nil, status)
 			return err
 		}
 		if r.ClosedAt != nil || now.Sub(r.LastTick) > 35*time.Second || now.Sub(r.StartedAt) > runLifetime {
 			return errRun
 		}
-		elapsed := now.Sub(r.LastTick)
-		if elapsed < 60*time.Millisecond && !input.Finish {
-			state, err = snapshot(tx, r, nil)
+		if now.Sub(r.LastTick) < 60*time.Millisecond && !input.Finish {
+			state, err = snapshot(tx, r, nil, nil, status)
 			return err
 		}
 		oldMM := r.MM
-		if !input.Finish {
-			r.MM += max(0, min(elapsed.Milliseconds(), 750)) * speedMM / 1000
-		}
-		startLane := r.Lane
-		if abs(r.Lane-input.Lane) == 1 && now.Sub(r.LaneChangedAt) >= 140*time.Millisecond {
+		oldLane := r.Lane
+		if input.Lane != r.Lane && int(math.Abs(float64(r.Lane-input.Lane))) == 1 && now.Sub(r.LaneChangedAt) >= 140*time.Millisecond {
 			r.Lane = input.Lane
 			r.LaneChangedAt = now
 		}
-		for n := oldMM / gapMM; n <= r.MM/gapMM; n++ {
-			d := dropAt(r, n)
-			if oldMM < d.At && d.At <= r.MM && d.Lane == startLane {
-				if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&RunDrop{RunID: r.ID, Number: n}).Error; err != nil {
-					return err
+		var drops []drop
+		if input.Fix != nil && !input.Finish {
+			if valid && input.Fix.Timestamp > r.FixAt {
+				from := orb.Point{r.Longitude, r.Latitude}
+				elapsed := float64(input.Fix.Timestamp-r.FixAt) / 1000
+				distance := metres(from, point)
+				serverElapsed := now.Sub(r.LastGPSAt).Seconds()
+				if r.FixAt == 0 || elapsed > 18 || serverElapsed > 20 {
+					r.FixAt, r.LastGPSAt, r.Latitude, r.Longitude = input.Fix.Timestamp, now, point[1], point[0]
+					r.Speed = 0
+				} else if elapsed >= .45 && distance >= max(2.2, min(6, input.Fix.Accuracy*.50)) {
+					_, middleOnRoad := nearRoad(interpolate(from, point, .5), edges, 6)
+					if distance > min(elapsed, serverElapsed+.65)*10+3 || !middleOnRoad {
+						status = "GPS jump ignored. Keep to the road."
+						r.Speed = 0
+					} else {
+						r.MM += int64(math.Round(distance * 1000))
+						r.Speed = min(10, distance/elapsed)
+						r.Heading = bearing(from, point)
+						r.FixAt, r.LastGPSAt, r.Latitude, r.Longitude = input.Fix.Timestamp, now, point[1], point[0]
+						for _, d := range roadsideDrops(from, edges, r.Seed) {
+							if _, gap := project(d.point(), roadEdge{from, point}); gap > 2.6 {
+								continue
+							}
+							// Only count a pepper when the fix actually passes its position.
+							x, y := delta(from, point)
+							u, v := delta(from, d.point())
+							along := (x*u + y*v) / (x*x + y*y)
+							if along < 0 || along > 1 {
+								continue
+							}
+							_, laneGap := project(d.point(), roadEdge{lanePosition(from, r.Heading, oldLane), lanePosition(point, r.Heading, oldLane)})
+							reached := RunDrop{RunID: r.ID, Number: d.Number, Variety: d.Variety, Latitude: d.Lat, Longitude: d.Lng, Eligible: laneGap <= 1.4}
+							if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&reached).Error; err != nil {
+								return err
+							}
+						}
+					}
+				} else if elapsed >= 2 {
+					r.Speed = 0
 				}
 			}
+			if valid && r.FixAt != 0 {
+				drops = roadsideDrops(orb.Point{r.Longitude, r.Latitude}, edges, r.Seed)
+				var reached []int64
+				if err := tx.Model(&RunDrop{}).Where("run_id = ?", r.ID).Pluck("number", &reached).Error; err != nil {
+					return err
+				}
+				seen := make(map[int64]bool, len(reached))
+				for _, n := range reached {
+					seen[n] = true
+				}
+				remaining := make([]drop, 0, len(drops))
+				for _, d := range drops {
+					if !seen[d.Number] {
+						remaining = append(remaining, d)
+					}
+				}
+				drops = remaining
+			}
+		}
+		if now.UnixMilli()-r.FixAt > 3500 {
+			r.Speed = 0
 		}
 		claimed := []drop{}
 		for _, n := range input.Claim {
-			update := tx.Model(&RunDrop{}).Where("run_id = ? AND number = ? AND claimed = false", r.ID, n).Update("claimed", true)
-			if update.Error != nil {
-				return update.Error
-			}
-			if update.RowsAffected == 0 {
+			var visited RunDrop
+			err := tx.First(&visited, "run_id = ? AND number = ? AND claimed = false AND eligible = true", r.ID, n).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				continue
 			}
-			d := dropAt(r, n)
-			if err := addHolding(tx, id, d.Variety, 1); err != nil {
+			if err != nil {
 				return err
 			}
-			claimed = append(claimed, d)
+			if !permittedVariety(visited.Variety) {
+				continue
+			}
+			if err := tx.Model(&visited).Update("claimed", true).Error; err != nil {
+				return err
+			}
+			if err := addHolding(tx, id, visited.Variety, 1); err != nil {
+				return err
+			}
+			claimed = append(claimed, drop{Number: n, Lat: visited.Latitude, Lng: visited.Longitude, Variety: visited.Variety})
 		}
 		r.Sequence, r.LastTick = input.Sequence, now
 		if input.Finish {
@@ -184,21 +260,15 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 			return err
 		}
 		if err := tx.Model(&player).Updates(map[string]any{
-			"earned": gorm.Expr("earned + ?", len(claimed)), "best_mm": max(player.BestMM, r.MM),
-			"total_mm": gorm.Expr("total_mm + ?", r.MM-oldMM),
+			"earned": gorm.Expr("earned + ?", len(claimed)), "gps_best_mm": max(player.GPSBestMM, r.MM),
+			"gps_total_mm": gorm.Expr("gps_total_mm + ?", r.MM-oldMM),
 		}).Error; err != nil {
 			return err
 		}
-		state, err = snapshot(tx, r, claimed)
+		state, err = snapshot(tx, r, claimed, drops, status)
 		return err
 	})
 	return state, err
-}
-func abs(i int) int {
-	if i < 0 {
-		return -i
-	}
-	return i
 }
 
 func (s *service) sockets(app *fiber.App) {

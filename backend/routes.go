@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ type publicPlayer struct {
 }
 
 func playerView(p Player) publicPlayer {
-	return publicPlayer{ID: fmt.Sprint(p.ID), Name: p.Name, Photo: p.Photo, BestMM: p.BestMM, Earned: p.Earned}
+	return publicPlayer{ID: fmt.Sprint(p.ID), Name: p.Name, Photo: p.Photo, BestMM: p.GPSBestMM, Earned: p.Earned}
 }
 func publicError(err error) string {
 	for _, known := range []error{errAuth, errPacket, errBalance, errRun, errInput} {
@@ -28,7 +29,7 @@ func publicError(err error) string {
 			return known.Error()
 		}
 	}
-	return "İşlem tamamlanamadı. Tekrar dene."
+	return "Something went wrong. Please try again."
 }
 func tokenFrom(c fiber.Ctx) string { return strings.TrimPrefix(c.Get("Authorization"), "Bearer ") }
 func fail(c fiber.Ctx, status int, err error) error {
@@ -91,7 +92,7 @@ func (s *service) routes(app *fiber.App) {
 	})
 	member.Get("/leaderboard", func(c fiber.Ctx) error {
 		var rows []Player
-		if err := s.db.Where("best_mm > 0").Order("best_mm DESC, earned DESC, id ASC").Limit(50).Find(&rows).Error; err != nil {
+		if err := s.db.Where("gps_best_mm > 0").Order("gps_best_mm DESC, id ASC").Limit(50).Find(&rows).Error; err != nil {
 			return fail(c, 503, err)
 		}
 		list := make([]publicPlayer, 0, len(rows))
@@ -99,6 +100,18 @@ func (s *service) routes(app *fiber.App) {
 			list = append(list, playerView(p))
 		}
 		return c.JSON(fiber.Map{"players": list})
+	})
+	member.Get("/referrals", func(c fiber.Ctx) error {
+		id := c.Locals("player").(int64)
+		offset, err := strconv.Atoi(c.Query("offset", "0"))
+		if err != nil || offset < 0 {
+			return fail(c, 400, errInput)
+		}
+		people, err := s.referrals(id, offset)
+		if err != nil {
+			return fail(c, 503, err)
+		}
+		return c.JSON(fiber.Map{"players": people})
 	})
 	member.Post("/pepper-invites", func(c fiber.Ctx) error {
 		if !s.packets {
@@ -149,6 +162,22 @@ func (s *service) profile(id int64) (fiber.Map, error) {
 	if err := s.db.Model(&Player{}).Where("referrer_id = ?", id).Count(&referrals).Error; err != nil {
 		return nil, err
 	}
-	return fiber.Map{"player": playerView(p), "peppers": inventory, "referrals": referrals, "referralLink": s.link("r_" + p.InviteCode),
+	people, err := s.referrals(id, 0)
+	if err != nil {
+		return nil, err
+	}
+	return fiber.Map{"player": playerView(p), "peppers": inventory, "referrals": referrals, "referredPlayers": people, "referralLink": s.link("r_" + p.InviteCode),
 		"flags": fiber.Map{"runner": true, "pepperPackets": s.packets, "farming": false, "construction": false, "wallet": false}}, nil
+}
+
+func (s *service) referrals(id int64, offset int) ([]publicPlayer, error) {
+	var referred []Player
+	if err := s.db.Where("referrer_id = ?", id).Order("created_at DESC, id DESC").Offset(offset).Limit(50).Find(&referred).Error; err != nil {
+		return nil, err
+	}
+	people := make([]publicPlayer, 0, len(referred))
+	for _, p := range referred {
+		people = append(people, playerView(p))
+	}
+	return people, nil
 }

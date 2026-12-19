@@ -1,109 +1,139 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { Map as MapLibre, Marker, setWorkerUrl } from 'maplibre-gl';
+import worker from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import sky from '../assets/images/map-sky.webp';
+import { buildPokemonGoMapStyle } from '../game/pokemonGoStyle';
+import { EXPLORER_ZOOM, walkStep } from '../game/walking';
+import { angleDelta } from '../game/streets';
 import { getFruitBadge } from '../game/cropArt';
-import type { RunState } from './api';
+import { PEPPERS } from '../game/peppers';
+import { StreetScene } from '../components/StreetScene';
+import { runSound } from './sound';
+import type { Fix, RunState } from './api';
+
+setWorkerUrl(worker);
+const rad = Math.PI / 180;
 
 interface Props {
   lane: number;
+  pitch: number;
   latest: RefObject<{ state: RunState; readAt: number } | undefined>;
+  gps: RefObject<Fix | undefined>;
   turn: (direction: number) => void;
 }
-export function RunTrack({ lane, latest, turn }: Props) {
-  const track = useRef<HTMLCanvasElement>(null);
+export function RunTrack({ lane, pitch, latest, gps, turn }: Props) {
+  const container = useRef<HTMLDivElement>(null);
   const avatar = useRef<HTMLCanvasElement>(null);
   const swipe = useRef<number | undefined>(undefined);
   const hand = useRef(lane);
+  const tilt = useRef(pitch);
+  const [map, setMap] = useState<MapLibre>();
   hand.current = lane;
+  tilt.current = pitch;
   useEffect(() => {
-    const road = track.current!;
-    const ctx = road.getContext('2d')!;
-    let active = true, frame = 0, last = performance.now();
-    let currentLane = 1, mm = 0, width = 0, height = 0, offset = 0;
-    const images = new Map<string, HTMLImageElement>();
+    const surface = container.current!;
+    let world: MapLibre;
+    try {
+      world = new MapLibre({
+        container: surface, style: buildPokemonGoMapStyle(), center: [29.0294,40.9906],
+        zoom: EXPLORER_ZOOM, minZoom: EXPLORER_ZOOM, maxZoom: EXPLORER_ZOOM,
+        pitch: 74, maxPitch: 74, minPitch: 35, interactive: false, attributionControl: false,
+        pixelRatio: Math.min(devicePixelRatio, 1.3), renderWorldCopies: false,
+      });
+    } catch {
+      surface.dataset.unavailable = 'true';
+      return;
+    }
+    world.setVerticalFieldOfView(55);
+    world.once('load', () => setMap(world));
+    let active = true, frame = 0, last = performance.now(), stamp = 0;
+    let currentLane = 1, bearing = 0, footfall = -1, seen = false;
+    let position: { lng: number; lat: number } | undefined;
+    let center: { lng: number; lat: number } | undefined;
+    const markerEl = document.createElement('div');
+    markerEl.className = 'telegram-map-runner';
+    const canvas = avatar.current!;
+    const runner = new Marker({ element: markerEl });
+    markerEl.append(canvas);
     let actor: Awaited<ReturnType<typeof import('../game/explorerModel').createExplorer>> | undefined;
-    void import('../game/explorerModel').then(module => active ? module.createExplorer(avatar.current!) : undefined)
+    void import('../game/explorerModel').then(module => active ? module.createExplorer(canvas) : undefined)
       .then(model => { if (active) actor = model; else model?.dispose(); })
-      .catch(() => { if (active) road.parentElement?.setAttribute('data-avatar-fallback', 'true'); });
-    const resize = new ResizeObserver(() => {
-      width = road.clientWidth;
-      height = road.clientHeight;
-      const scale = Math.min(devicePixelRatio, 1.5);
-      road.width = width * scale;
-      road.height = height * scale;
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    });
-    resize.observe(road);
+      .catch(() => { if (active) markerEl.dataset.fallback = 'true'; });
+    const peppers = new Map<number, Marker>();
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
-      if (!width || !height) return;
-      const dt = Math.min(.08, (now - last) / 1000);
+      if (now - last < 23) return;
+      const dt = Math.min(.09, (now - last) / 1000);
       last = now;
-      const info = latest.current;
-      const desired = info ? info.state.mm + Math.min(300, now - info.readAt) * 8 : 0;
-      mm += (desired - mm) * Math.min(1, dt * 12);
-      const before = currentLane;
-      currentLane += (hand.current - currentLane) * Math.min(1, dt * 13);
-      offset += (currentLane - 1 - offset) * Math.min(1, dt * 3);
-      const horizon = height * .40;
-      const ground = height * .87;
-      const perspective = (distance: number) => 1 / (1 + distance / 17);
-      const project = (column: number, distance: number) => {
-        const depth = perspective(distance);
-        const bend = Math.sin((mm / 1000 + distance) * .016) * (1 - depth) * .15;
-        return { x: width * (.5 + bend + (column - 1) * .255 * depth - offset * .032),
-          y: horizon + (ground - horizon) * depth, depth };
-      };
-      const paint = (points: { x: number; y: number }[], color: string) => {
-        ctx.beginPath();
-        points.forEach(({ x,y }, i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
-        ctx.closePath(); ctx.fillStyle = color; ctx.fill();
-      };
-      ctx.clearRect(0, 0, width, height);
-      for (let segment = 29; segment >= 0; segment--) {
-        const near = segment * 4 - (mm / 1000 % 4);
-        const far = near + 4.03;
-        const left = -0.56, right = 2.56;
-        paint([project(left, near), project(right, near), project(right, far), project(left, far)],
-          (segment + Math.floor(mm / 4000)) % 2 ? '#53452f' : '#594b34');
-        for (const col of [left, right, .5, 1.5]) {
-          const edge = col === left || col === right;
-          if (!edge && (segment + Math.floor(mm / 4000)) % 2) continue;
-          const size = edge ? .022 : .013;
-          paint([project(col-size,near),project(col+size,near),project(col+size,far),project(col-size,far)],edge?'#bd9354':'#efbf7688');
-        }
+      const info = latest.current?.state;
+      const actual = info?.position || gps.current;
+      if (!actual) return;
+      const target = { lng: actual.lng, lat: actual.lat };
+      if (!seen) {
+        center = target;
+        bearing = info?.heading ?? 0;
+        seen = true;
+        world.jumpTo({ center: target, padding: { top: surface.clientHeight * .32 } });
+        runner.setLngLat(target).addTo(world);
       }
-      paint([project(-.56,-5),project(2.56,-5),project(2.56,-mm/1000%4),project(-.56,-mm/1000%4)], '#52452f');
-      for (const drop of [...(info?.state.drops ?? [])].reverse()) {
-        const distance = (drop.at - mm) / 1000;
-        if (distance < -.3 || distance > 100) continue;
-        const point = project(drop.lane, Math.max(0, distance));
-        const size = Math.min(53, width * .14) * point.depth;
-        let image = images.get(drop.variety);
-        if (!image) { image = new Image(); image.src = getFruitBadge(drop.variety) ?? ''; images.set(drop.variety,image); }
-        if (image.complete && image.naturalWidth) {
-          ctx.shadowBlur = 11;
-          ctx.shadowColor = '#ffcf79';
-          ctx.drawImage(image,point.x-size/2,point.y-size,size,size);
-          ctx.shadowBlur = 0;
-        }
+      center ??= target;
+      center = { lng: center.lng + (target.lng - center.lng) * Math.min(1, dt * 6),
+        lat: center.lat + (target.lat - center.lat) * Math.min(1, dt * 6) };
+      const heading = info?.heading ?? 0;
+      bearing += angleDelta((heading - bearing) * rad) / rad * Math.min(1, dt * 4);
+      currentLane += (hand.current - currentLane) * Math.min(1, dt * 11);
+      const angle = heading * rad;
+      const sideways = currentLane - 1;
+      position = walkStep(center, Math.cos(angle) * Math.sign(sideways), -Math.sin(angle) * Math.sign(sideways), Math.abs(sideways) * 1.15);
+      const camera = world.getCenter();
+      if (Math.abs(camera.lng - center.lng) + Math.abs(camera.lat - center.lat) > .0000001 ||
+          Math.abs(angleDelta((world.getBearing() - bearing) * rad)) > .002 || world.getPitch() !== tilt.current) {
+        world.jumpTo({ center, bearing, pitch: tilt.current });
       }
-      const foot = project(currentLane, 0);
-      const person = avatar.current;
-      if (person) {
-        person.style.left = foot.x + 'px';
-        person.style.top = foot.y + 'px';
+      const skyline = Math.max(0,.66 - 1 / (2 * Math.tan(55 * rad / 2) * Math.tan(tilt.current * rad)));
+      surface.parentElement?.style.setProperty('--telegram-sky-height', skyline * 100 + '%');
+      runner.setLngLat(position);
+      const speed = info && Date.now() - actual.timestamp < 3500 ? info.speed : 0;
+      actor?.draw(dt, (heading - bearing) * rad, speed);
+      if (info && speed > .7) {
+        const step = Math.floor(info.mm / (speed >= 4 ? 2200 : 1300));
+        if (step !== footfall) { footfall = step; runSound('step'); }
       }
-      ctx.beginPath(); ctx.ellipse(foot.x,foot.y,19,6,0,0,2*Math.PI); ctx.fillStyle='#120e0880'; ctx.fill();
-      actor?.draw(dt, (currentLane - before) * 3, info ? 8 : 0);
+      if (now - stamp < 75) return;
+      stamp = now;
+      const displayed = new Set<number>();
+      const slots: {x:number;y:number}[] = [];
+      for (const d of info?.drops ?? []) {
+        const screen = world.project([d.lng,d.lat]);
+        if (screen.y < surface.clientHeight * skyline + 12 || screen.y > surface.clientHeight * .74 || screen.x < 22 || screen.x > surface.clientWidth - 22 ||
+           slots.some(s => Math.hypot(s.x-screen.x,s.y-screen.y)<45)) continue;
+        if (world.getLayer('walk-buildings') && world.queryRenderedFeatures(screen,{layers:['walk-buildings']}).length) continue;
+        slots.push(screen);
+        displayed.add(d.number);
+        if (peppers.has(d.number)) continue;
+        const bubble = document.createElement('div');
+        bubble.className = 'telegram-pepper-bubble';
+        bubble.setAttribute('aria-label',PEPPERS[d.variety].name);
+        const img = document.createElement('img');
+        img.src = getFruitBadge(d.variety) || '';
+        img.alt = '';
+        bubble.append(img);
+        peppers.set(d.number,new Marker({ element:bubble, offset:[0,-17] }).setLngLat([d.lng,d.lat]).addTo(world));
+      }
+      for (const [id,marker] of peppers) if (!displayed.has(id)) { marker.remove(); peppers.delete(id); }
     };
     frame = requestAnimationFrame(draw);
     return () => {
       active = false;
       cancelAnimationFrame(frame);
-      resize.disconnect();
+      peppers.forEach(marker => marker.remove());
+      runner.remove();
       actor?.dispose();
+      world.remove();
     };
-  }, [latest]);
-  return <div className="telegram-track" aria-label="Üç şeritli koşu parkuru"
+  }, [latest,gps]);
+  return <div className="telegram-track" aria-label="Real-world running map"
     onPointerDown={event => {
       if (!event.isPrimary) return;
       swipe.current = event.clientX;
@@ -116,7 +146,10 @@ export function RunTrack({ lane, latest, turn }: Props) {
       if (Math.abs(delta) >= 28) turn(Math.sign(delta));
     }}
     onPointerCancel={() => { swipe.current = undefined; }}>
-    <canvas ref={track} className="telegram-road" />
-    <canvas ref={avatar} className="telegram-avatar" />
+    <div className="telegram-real-map" ref={container} />
+    <img className="telegram-map-sky" src={sky} alt="" />
+    <div hidden><canvas ref={avatar} className="telegram-avatar" /></div>
+    {map && <StreetScene map={map} />}
+    <a className="telegram-map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap · OpenFreeMap</a>
   </div>;
 }
