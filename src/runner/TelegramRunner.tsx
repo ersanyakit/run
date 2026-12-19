@@ -438,6 +438,7 @@ export default function TelegramRunner() {
             setPacketLink('');
             setNotice('');
             runHaptic('start');
+            void unlockRunSound().then(() => runSound('pepper'));
           }} />
           <button className="telegram-primary telegram-packet-action" type="button" onClick={() => void buildPacket()}
             disabled={sending || !variety || !profile.peppers[variety]}>
