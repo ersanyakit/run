@@ -111,8 +111,10 @@ export default function TelegramRunner() {
   const enableTilt = async () => {
     if (tiltControls) { setTiltControls(false); setControlsNote(''); return; }
     const sensor = window.DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> };
+    const telegram = window.Telegram?.WebApp;
+    const native = telegram?.isVersionAtLeast?.('8.0') && telegram.DeviceOrientation && telegram.onEvent;
     try {
-      if (!sensor || (sensor.requestPermission && await sensor.requestPermission() !== 'granted')) {
+      if (!native && (!sensor || (sensor.requestPermission && await sensor.requestPermission() !== 'granted'))) {
         setControlsNote('Tilt is unavailable. Swipe or use A / D.');
         return;
       }
@@ -125,10 +127,11 @@ export default function TelegramRunner() {
     let neutral: number | undefined;
     let armed = true;
     let seen = false;
-    const orientation = (event: DeviceOrientationEvent) => {
-      if (document.hidden || event.gamma === null || event.beta === null) return;
+    let active = true;
+    const acceptOrientation = (beta: number | null, gamma: number | null) => {
+      if (!active || document.hidden || beta === null || gamma === null || !Number.isFinite(beta) || !Number.isFinite(gamma)) return;
       const angle = window.screen.orientation?.angle ?? 0;
-      const roll = angle === 90 ? event.beta : angle === 270 ? -event.beta : event.gamma;
+      const roll = angle === 90 ? beta : angle === 270 ? -beta : gamma;
       if (neutral === undefined) {
         neutral = roll;
         seen = true;
@@ -139,11 +142,26 @@ export default function TelegramRunner() {
       if (Math.abs(delta) < 7) armed = true;
       if (Math.abs(delta) >= 15 && armed) { turn(Math.sign(delta)); armed = false; }
     };
-    window.addEventListener('deviceorientation',orientation);
+    const orientation = (event: DeviceOrientationEvent) => acceptOrientation(event.beta, event.gamma);
+    const telegram = window.Telegram?.WebApp;
+    const native = telegram?.isVersionAtLeast?.('8.0') ? telegram.DeviceOrientation : undefined;
+    const orientationChanged = () => {
+      if (native?.isStarted) acceptOrientation(native.beta * 180 / Math.PI, native.gamma * 180 / Math.PI);
+    };
+    if (native && telegram?.onEvent && telegram.offEvent) {
+      telegram.onEvent('deviceOrientationChanged', orientationChanged);
+      native.start({ refresh_rate: 80, need_absolute: false }, started => {
+        if (!active) { if (started) native.stop(); return; }
+        if (!started) window.addEventListener('deviceorientation', orientation);
+      });
+    } else window.addEventListener('deviceorientation', orientation);
     const timeout = window.setTimeout(() => {
       if (!seen) { setTiltControls(false); setControlsNote('No tilt sensor. Swipe or use A / D.'); }
     }, 4000);
     return () => {
+      active = false;
+      telegram?.offEvent?.('deviceOrientationChanged', orientationChanged);
+      if (native?.isStarted) native.stop();
       window.removeEventListener('deviceorientation',orientation);
       window.clearTimeout(timeout);
     };

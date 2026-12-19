@@ -34,6 +34,16 @@ export interface TelegramApp {
   ready(): void;
   expand(): void;
   openTelegramLink(url: string): void;
+  isVersionAtLeast?(version: string): boolean;
+  onEvent?(event: 'deviceOrientationChanged', callback: () => void): void;
+  offEvent?(event: 'deviceOrientationChanged', callback: () => void): void;
+  DeviceOrientation?: {
+    isStarted: boolean;
+    beta: number;
+    gamma: number;
+    start(options: { refresh_rate: number; need_absolute: boolean }, callback: (started: boolean) => void): void;
+    stop(): void;
+  };
   HapticFeedback?: {
     impactOccurred(style: 'light' | 'medium'): void;
     selectionChanged?(): void;
