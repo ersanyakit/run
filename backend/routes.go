@@ -119,15 +119,14 @@ func (s *service) routes(app *fiber.App) {
 		}
 		var input struct {
 			Variety string `json:"variety"`
-			Count   int64  `json:"count"`
 		}
-		if c.Bind().Body(&input) != nil || !permittedVariety(input.Variety) || input.Count < 1 || input.Count > 20 {
+		if c.Bind().Body(&input) != nil || !permittedVariety(input.Variety) {
 			return fail(c, 400, errInput)
 		}
 		id := c.Locals("player").(int64)
-		p := Packet{Code: randomID(12), OwnerID: id, Variety: input.Variety, Remaining: input.Count, ExpiresAt: time.Now().UTC().Add(24 * time.Hour)}
+		p := Packet{Code: randomID(12), OwnerID: id, Variety: input.Variety, Remaining: 1, ExpiresAt: time.Now().UTC().Add(24 * time.Hour)}
 		err := s.db.Transaction(func(tx *gorm.DB) error {
-			update := tx.Model(&Holding{}).Where("player_id = ? AND variety = ? AND count >= ?", id, input.Variety, input.Count).Update("count", gorm.Expr("count - ?", input.Count))
+			update := tx.Model(&Holding{}).Where("player_id = ? AND variety = ? AND count >= ?", id, input.Variety, 1).Update("count", gorm.Expr("count - 1"))
 			if update.Error != nil {
 				return update.Error
 			}

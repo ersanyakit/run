@@ -18,8 +18,8 @@ Set the bot webhook to `/telegram/webhook` using the configured `TELEGRAM_WEBHOO
 ## Game rules
 
 - The server verifies signed Telegram login data and issues a session. The frontend sends lane changes and pickup claims through Fiber Socket.IO. The server checks recent, accurate GPS samples against mapped roads and rejects position jumps. Distance is awarded for accepted GPS movement. Lane controls affect the 3D character and pepper reach. GPS and sensor accuracy depend on the device. Server-issued peppers are retired after passage during that run.
-- The leaderboard ranks each player by their longest GPS run. Pepper balances are maintained per variety. Every account receives 10 of each pepper once.
-- A Biber Daveti reserves 1 to 20 peppers from the sender. Each recipient can claim one pepper from the package. Packages expire after 24 hours and unused peppers return to the sender. The first verified registration through a referral credits the inviter 100 randomly selected peppers. The invite screen lists referred players.
+- Start run opens an unranked map run immediately. GPS run records validated physical distance and credits the pepper bag. The leaderboard ranks each player by their longest GPS run. Pepper balances are maintained per variety. Every account receives 10 of each pepper once.
+- A Pepper Invite sends one pepper chosen from the sender’s collection. The first eligible recipient can claim it. Packages expire after 24 hours and unused peppers return to the sender. The first verified registration through a referral credits the inviter 100 randomly selected peppers. The invite screen lists referred players.
 - The default build enables the Telegram runner. `VITE_ENABLE_LEGACY_FARM=true` selects the legacy farm build and its wallet and construction screens. Pepper invitations can be disabled with `FEATURE_PEPPER_PACKETS=false` on the backend and `VITE_ENABLE_PEPPER_INVITES=false` for the frontend.
 
 Launch media and the English social draft are in [docs/launch](docs/launch).

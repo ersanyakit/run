@@ -29,11 +29,7 @@
 .telegram-stats { display: flex; gap: 25px; margin: 17px 0; }
 .telegram-stats span { display: grid; color: #e4c99d; font-size: 12px; }
 .telegram-stats strong { color: #fff0d8; font-size: 19px; }
-.telegram-grid { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 5px; }
-.telegram-grid div { display: grid; place-items: center; padding: 5px 3px; background: #1b1912; border-radius: 8px; border: 1px solid #55442b; }
-.telegram-grid img { width: 32px; }
-.telegram-grid strong { font-size: 12px; }
-.telegram-nav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3,1fr); width: min(100%,580px); z-index: 3; background: #211c13; border-top: 1px solid #755339; padding: 7px 7px calc(7px + env(safe-area-inset-bottom)); }
+.telegram-nav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(4,1fr); width: min(100%,580px); z-index: 3; background: #211c13; border-top: 1px solid #755339; padding: 7px 7px calc(7px + env(safe-area-inset-bottom)); }
 .telegram-nav button { display: grid; place-items: center; color: #d9bf99; gap: 3px; font-size: 12px; padding: 6px; cursor: pointer; border-radius: 10px; }
 .telegram-nav button[aria-current] { color: #ffcf96; background: #47301d; }
 .telegram-nav svg { width: 20px; height: 20px; }
@@ -84,8 +80,6 @@
   pointer-events: none;
 }
 .telegram-pepper-bubble img { width: 76%; height: 76%; object-fit: contain; }
-.telegram-grid .telegram-pepper-bubble { width: 35px; height: 35px; }
-.telegram-grid .telegram-pepper-bubble img { width: 77%; }
 .telegram-run-hud { z-index: 4; }
 .telegram-run-hud .telegram-tilt { margin-left: auto; display: grid; place-items: center; width: 39px; height: 40px; background: #251b12ee; border: 1px solid #8c6840; border-radius: 9px; }
 .telegram-run-hud .telegram-tilt[aria-pressed=true] { background: #b26b35; color: #1a1009; }
@@ -96,3 +90,40 @@
 .telegram-referrals li { display: flex; align-items: center; padding: 7px; gap: 8px; border-radius: 8px; background: #1b1811; }
 .telegram-referrals li > span:last-child { margin-left: auto; color: #ffc988; white-space: nowrap; font-size: 12px; }
 .telegram-home .telegram-welcome { color: #ffcc8a; font-size: 12px; }
+
+.telegram-gps-start { margin: 9px 0 0; }
+.telegram-inventory-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.telegram-inventory-heading h2 { margin-bottom: 4px; }
+.telegram-inventory-heading p { color: #d4b995; font-size: 12px; }
+.telegram-inventory-heading button { display: flex; align-items: center; gap: 5px; flex: none; align-self: flex-start; color: #ffd19f; cursor: pointer; font-size: 12px; padding: 7px 0 7px 7px; }
+.telegram-pepper-stories { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 17px 8px; padding: 4px 0 0; margin: 0; list-style: none; }
+.telegram-pepper-stories li { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; text-align: center; }
+.telegram-story-ring { position: relative; display: block; width: min(100%,76px); aspect-ratio: 1; border-radius: 50%; padding: 3px; background: conic-gradient(from 205deg,#ffd059,#fa924f,#f23570,#cb4aa6,#ffaf67,#ffd059); }
+.telegram-story-disc { width: 100%; height: 100%; display: grid; place-items: center; border: 3px solid #241f17; border-radius: 50%; background: radial-gradient(circle at 43% 34%,color-mix(in srgb,var(--pepper-glow) 30%,#2b2018) 0%,#191814 77%); }
+.telegram-story-disc img { width: 69%; height: 69%; object-fit: contain; filter: drop-shadow(0 2px 4px #180e08ad); }
+.telegram-story-count { position: absolute; right: -3px; bottom: 0; z-index: 1; min-width: 25px; height: 23px; border: 2px solid #322518; border-radius: 999px; padding: 0 4px; color: #ffc180; background: #211811; font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; }
+.telegram-story-name { display: block; min-height: 2.35em; color: #f0dfc7; font-size: 11px; line-height: 1.17; overflow-wrap: normal; }
+.telegram-inventory[data-full=true] .telegram-pepper-stories { gap: 22px 8px; }
+.telegram-inventory[data-full=true] .telegram-story-ring { width: min(100%,88px); }
+.telegram-run-setup { position: absolute; z-index: 3; inset: auto 11px 85px; padding: 12px; background: #281d14ed; border: 1px solid #aa774d; border-radius: 13px; text-align: center; }
+.telegram-run-setup strong { display: block; font-size: 13px; font-weight: 600; margin-bottom: 9px; }
+.telegram-run-setup div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.telegram-run-setup button { cursor: pointer; background: #5a3c25; border: 1px solid #ba8751; border-radius: 7px; padding: 6px 9px; font-size: 12px; }
+.telegram-run-setup button:last-child { color: #2b1a0b; background: #ffaa61; }
+.telegram-real-map[data-unavailable=true]::after { content: '3D map unavailable. Turn on hardware acceleration and reopen the game.'; position: absolute; top: 39%; left: 15%; right: 15%; color: #fff0d8; text-align: center; }
+@media(max-width: 350px) {
+  .telegram-story-ring { width: min(100%,61px); }
+  .telegram-story-count { right: -1px; }
+}
+
+.telegram-story-action { display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; gap: 8px; cursor: pointer; border-radius: 18px; -webkit-tap-highlight-color: transparent; }
+.telegram-story-action .telegram-story-ring { transition: transform .15s cubic-bezier(.15,.85,.28,1.25), box-shadow .16s; }
+.telegram-story-action:not(:disabled):active .telegram-story-ring { transform: scale(.87); }
+.telegram-story-action[aria-pressed=true] .telegram-story-ring { transform: scale(1.06); box-shadow: 0 0 0 2px #feda9b, 0 0 20px #ff935765; }
+.telegram-story-action[aria-pressed=true] .telegram-story-name { color: #ffc582; font-weight: 750; }
+.telegram-story-action:disabled { opacity: .37; cursor: default; }
+.telegram-story-action:focus-visible { outline: 2px solid #ffb674; outline-offset: 5px; }
+.telegram-packet-action { margin-top: 18px; }
+@media(prefers-reduced-motion:reduce) {
+  .telegram-story-action .telegram-story-ring { transition: none; }
+}

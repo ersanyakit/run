@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/contrib/v3/socketio"
 	"github.com/gofiber/contrib/v3/websocket"
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/paulmach/orb"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -82,7 +83,7 @@ func (s *service) startRun(id int64, socketID string) (runState, error) {
 				return err
 			}
 		}
-		if r.ID != "" && r.GPS && r.ClosedAt == nil && now.Sub(r.LastTick) <= 35*time.Second && now.Sub(r.StartedAt) < runLifetime {
+		if r.ID != "" && r.GPS && r.ClosedAt == nil && now.Sub(r.LastTick) <= 90*time.Second && now.Sub(r.StartedAt) < runLifetime {
 			// Resume at the same checkpoint. Time spent disconnected earns no distance.
 			r.LastTick = now
 			r.SocketID = socketID
@@ -154,7 +155,7 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 			state, err = snapshot(tx, r, nil, nil, status)
 			return err
 		}
-		if r.ClosedAt != nil || now.Sub(r.LastTick) > 35*time.Second || now.Sub(r.StartedAt) > runLifetime {
+		if r.ClosedAt != nil || now.Sub(r.LastTick) > 90*time.Second || now.Sub(r.StartedAt) > runLifetime {
 			return errRun
 		}
 		if now.Sub(r.LastTick) < 60*time.Millisecond && !input.Finish {
@@ -272,6 +273,10 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 }
 
 func (s *service) sockets(app *fiber.App) {
+	socketio.EnablePolling = true
+	socketio.PollingMaxBufferSize = 8 * 1024
+	socketio.PollQueueMaxFrames = 96
+	socketio.MaxPollWait = 8 * time.Second
 	socketio.On("run.start", func(event *socketio.EventPayload) {
 		session, ok := event.Kws.GetAttribute("session").(Session)
 		if !ok || !session.ExpiresAt.After(time.Now()) {
@@ -295,12 +300,22 @@ func (s *service) sockets(app *fiber.App) {
 		state, err := s.tickRun(session.PlayerID, event.SocketUUID, input)
 		socketReply(event, state, err)
 	})
-	app.Get("/socket.io/", func(c fiber.Ctx) error {
-		if c.Get("Origin") != s.origin {
-			return fiber.ErrForbidden
+	guard := func(c fiber.Ctx) error {
+		origin := c.Get("Origin")
+		if origin != s.origin {
+			// Same-origin browser polling GETs can be sent without an Origin header.
+			if origin != "" || c.Query("transport") != "polling" || c.Method() != fiber.MethodGet ||
+				c.Get("Sec-Fetch-Site") == "cross-site" {
+				return fiber.ErrForbidden
+			}
 		}
 		return c.Next()
-	}, socketio.New(func(socket *socketio.Websocket) {
+	}
+	openLimit := limiter.New(limiter.Config{
+		Max: 300, Expiration: time.Minute,
+		Next: func(c fiber.Ctx) bool { return c.Query("sid") != "" },
+	})
+	handler := socketio.New(func(socket *socketio.Websocket) {
 		var auth struct {
 			Token string `json:"token"`
 		}
@@ -315,7 +330,9 @@ func (s *service) sockets(app *fiber.App) {
 		}
 		socket.SetAttribute("session", session)
 		socket.EmitArgs("runner.ready")
-	}, websocket.Config{Origins: []string{s.origin}, HandshakeTimeout: 5 * time.Second}))
+	}, websocket.Config{Origins: []string{s.origin}, HandshakeTimeout: 5 * time.Second})
+	app.Get("/socket.io/", guard, openLimit, handler)
+	app.Post("/socket.io/", guard, openLimit, handler)
 }
 func socketReply(event *socketio.EventPayload, state any, err error) {
 	response := struct {

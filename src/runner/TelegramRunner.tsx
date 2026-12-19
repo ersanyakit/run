@@ -10,9 +10,35 @@ import { runHaptic, runSound, setRunSound, unlockRunSound } from './sound';
 import { useRunner } from './useRunner';
 import './runner.css';
 
-type Screen = 'home' | 'run' | 'rank' | 'invite';
+type Screen = 'home' | 'run' | 'peppers' | 'rank' | 'invite';
 const formatDistance = (mm: number) => new Intl.NumberFormat('en', {maximumFractionDigits:0}).format(mm / 1000) + ' m';
 const pepperKinds = Object.values(PepperVariety);
+
+function PepperStories({ peppers, selected, onSelect }: {
+  peppers: Profile['peppers']; selected?: PepperVariety; onSelect?: (kind: PepperVariety) => void;
+}) {
+  return <ul className="telegram-pepper-stories" aria-label={onSelect ? 'Choose a pepper to send' : 'Pepper collection'}>
+    {pepperKinds.map(kind => {
+      const pepper = PEPPERS[kind];
+      const quantity = peppers[kind] ?? 0;
+      const content = <>
+        <span className="telegram-story-ring">
+          <span className="telegram-story-disc"><img src={getFruitBadge(kind)} alt="" /></span>
+          <strong className="telegram-story-count">{quantity}</strong>
+        </span>
+        <span className="telegram-story-name">{pepper.name}</span>
+      </>;
+      return <li key={kind} style={{ '--pepper-ink': pepper.fruit, '--pepper-glow': pepper.highlight } as React.CSSProperties}>
+        {onSelect
+          ? <button className="telegram-story-action" type="button" onClick={() => onSelect(kind)}
+              disabled={!quantity} aria-pressed={selected === kind} aria-label={pepper.name + ', ' + quantity + ' available'}>
+              {content}
+            </button>
+          : content}
+      </li>;
+    })}
+  </ul>;
+}
 
 function Avatar({ player }: { player: Player }) {
   const [failed, setFailed] = useState(false);
@@ -30,11 +56,11 @@ export default function TelegramRunner() {
   const [status, setStatus] = useState('Signing in to Telegram…');
   const [notice, setNotice] = useState('');
   const [screen, setScreen] = useState<Screen>('home');
+  const [runMode, setRunMode] = useState<'practice' | 'gps'>('practice');
   const [board, setBoard] = useState<Player[]>([]);
   const [boardStatus, setBoardStatus] = useState('');
   const [reward, setReward] = useState<Drop>();
-  const [variety, setVariety] = useState<PepperVariety>(PepperVariety.Kapia);
-  const [count, setCount] = useState(1);
+  const [variety, setVariety] = useState<PepperVariety>();
   const [packetLink, setPacketLink] = useState('');
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -80,7 +106,7 @@ export default function TelegramRunner() {
     });
   }, [token]);
 
-  const runner = useRunner(token, screen === 'run' && !!token, drop => {
+  const runner = useRunner(token, screen === 'run' && !!token ? runMode : false, drop => {
     setReward(drop);
     runHaptic('pepper');
     runSound('pepper');
@@ -185,12 +211,13 @@ export default function TelegramRunner() {
     else window.open(url, '_blank', 'noopener,noreferrer');
   };
   const buildPacket = async () => {
-    if (!profile || sending) return;
+    if (!profile || !variety || sending || !profile.peppers[variety]) return;
     setSending(true);
     setNotice('');
     try {
-      const result = await call<{ link: string }>('pepper-invites', token, { variety, count });
+      const result = await call<{ link: string }>('pepper-invites', token, { variety });
       setPacketLink(result.link);
+      runHaptic('pepper');
       reloadProfile();
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Unable to create a Pepper Invite.'); }
     finally { setSending(false); }
@@ -221,7 +248,18 @@ export default function TelegramRunner() {
     setStopping(true);
     runner.stop();
   };
-  const owned = profile?.peppers[variety] ?? 0;
+  const startRun = (mode: 'practice' | 'gps') => {
+    setRunMode(mode);
+    setReward(undefined);
+    setStopping(false);
+    setTiltControls(false);
+    setControlsNote('');
+    setPitch(74);
+    void unlockRunSound().then(() => runSound('start'));
+    runHaptic('start');
+    open('run');
+  };
+
   const total = Object.values(profile?.peppers ?? {}).reduce((sum, amount) => sum + (amount ?? 0), 0);
 
   return <main className="telegram-shell" data-screen={screen} style={{ '--runner-backdrop': `url("${valley}")` } as React.CSSProperties}>
@@ -256,35 +294,51 @@ export default function TelegramRunner() {
             <span>Best distance <strong>{formatDistance(profile.player.bestMM)}</strong></span>
             <span>Peppers in my bag <strong>{total}</strong></span>
           </div>
-          <button className="telegram-primary" onClick={() => {
-            setReward(undefined); setStopping(false); setTiltControls(false); setControlsNote(''); setPitch(74);
-            void unlockRunSound().then(() => runSound('start')); runHaptic('start'); open('run');
-          }}><Play size={19} fill="currentColor" /> Start run</button>
-        </section>
-        <section className="telegram-card telegram-inventory">
-          <h2>My peppers</h2>
-          <div className="telegram-grid">
-            {pepperKinds.map(kind => <div key={kind} title={PEPPERS[kind].name}>
-              <span className="telegram-pepper-bubble"><img src={getFruitBadge(kind)} alt={PEPPERS[kind].name} /></span>
-              <strong>{profile.peppers[kind] ?? 0}</strong>
-            </div>)}
-          </div>
+          <button className="telegram-primary" onClick={() => startRun('practice')}>
+            <Play size={19} fill="currentColor" /> Start run
+          </button>
+          <button className="telegram-secondary telegram-gps-start" onClick={() => startRun('gps')}>
+            <Footprints size={17} /> GPS run
+          </button>
         </section>
       </>}
+
+      {profile && (screen === 'home' || screen === 'peppers') && (
+        <section className="telegram-card telegram-inventory" data-full={screen === 'peppers'}>
+          <header className="telegram-inventory-heading">
+            <div><h2>My peppers</h2><p>{total} peppers · {pepperKinds.filter(kind => (profile.peppers[kind] ?? 0) > 0).length} of {pepperKinds.length} varieties</p></div>
+            {screen === 'home' && <button type="button" onClick={() => { open('peppers'); reloadProfile(); }}>View all <ArrowRight size={15} /></button>}
+          </header>
+          <PepperStories peppers={profile.peppers} />
+        </section>
+      )}
 
       {profile && screen === 'run' && <section className="telegram-game">
         <RunTrack lane={runner.lane} pitch={pitch} latest={runner.latest} gps={runner.location} turn={runner.turn} />
         <div className="telegram-run-hud">
           <div><Footprints size={18} /> <strong>{formatDistance(runner.state?.mm ?? 0)}</strong></div>
-          <div><img src={getFruitBadge(PepperVariety.Kapia)} alt="" /> <strong>{runner.state?.collected ?? 0}</strong></div>
+          <div aria-label="Peppers collected">
+            {reward ? <img src={getFruitBadge(reward.variety)} alt={PEPPERS[reward.variety].name} /> : <Gift size={18} />}
+            <strong>{runner.state?.collected ?? 0}</strong>
+          </div>
           <button className="telegram-tilt" type="button" aria-label="Tilt controls" aria-pressed={tiltControls} onClick={() => void enableTilt()}><Smartphone size={17} /></button>
           <button className="telegram-stop" onClick={leaveRun} aria-label="Finish run"><Square size={17} fill="currentColor" /></button>
         </div>
         {reward && <div className="telegram-pickup" key={reward.number} aria-label="Pepper collected">
           <img src={getFruitBadge(reward.variety)} alt="" /><strong>+1</strong>
         </div>}
+        {runMode === 'gps' && (!runner.state?.position || runner.issue || runner.permissionDenied) && <div className="telegram-run-setup">
+          <strong>{runner.issue || runner.gpsIssue || runner.state?.gpsStatus || 'Waiting for a road match…'}</strong>
+          <div>
+            {runner.permissionDenied && <button type="button" onClick={runner.locationSettings}>Location settings</button>}
+            {runner.issue
+              ? <button type="button" onClick={runner.reconnect}>Reconnect</button>
+              : <button type="button" onClick={runner.retryGPS}>Retry GPS</button>}
+            <button type="button" onClick={() => startRun('practice')}>Play the map run</button>
+          </div>
+        </div>}
         <div className="telegram-run-note" role="status">
-          {stopping ? 'Saving your run…' : runner.issue || runner.gpsIssue || runner.state?.gpsStatus || controlsNote || (!runner.state?.position ? 'Waiting for GPS…' : 'Swipe or use A / D to switch lanes')}
+          {stopping ? 'Saving your run…' : runner.issue || runner.gpsIssue || runner.state?.gpsStatus || controlsNote || (runMode === 'practice' ? 'Map run · Swipe or use A / D' : !runner.state?.position ? 'Waiting for GPS…' : 'Swipe or use A / D to switch lanes')}
         </div>
         <div className="telegram-controls">
           <button onClick={() => runner.turn(-1)} aria-label="Move left"><ArrowLeft /></button>
@@ -314,22 +368,24 @@ export default function TelegramRunner() {
         {featureFlags.pepperInvites && profile.flags.pepperPackets && <>
           <hr />
           <h2>Send a pepper packet</h2>
-          <p>Share peppers from your bag. Each friend can claim one pepper.</p>
-          <form onSubmit={event => { event.preventDefault(); void buildPacket(); }}>
-            <label>Pepper variety
-              <select value={variety} onChange={event => { setVariety(event.target.value as PepperVariety); setCount(1); }}>
-                {pepperKinds.map(kind => <option key={kind} value={kind}>{PEPPERS[kind].name} · {profile.peppers[kind] ?? 0}</option>)}
-              </select>
-            </label>
-            <label>Quantity<input type="number" min={1} max={Math.min(owned,20)} value={count} onChange={event => setCount(Number(event.target.value))} /></label>
-            <button className="telegram-primary" disabled={sending || count < 1 || count > Math.min(20, owned)}><Gift size={18} /> Create a packet</button>
-          </form>
+          <p>Tap a pepper from your bag to send it to a friend.</p>
+          <PepperStories peppers={profile.peppers} selected={variety} onSelect={kind => {
+            setVariety(kind);
+            setPacketLink('');
+            setNotice('');
+            runHaptic('start');
+          }} />
+          <button className="telegram-primary telegram-packet-action" type="button" onClick={() => void buildPacket()}
+            disabled={sending || !variety || !profile.peppers[variety]}>
+            <Gift size={18} /> {sending ? 'Creating invite…' : variety ? 'Send ' + PEPPERS[variety].name : 'Choose a pepper'}
+          </button>
           {packetLink && <button className="telegram-secondary" onClick={() => void share(packetLink, 'I sent you a pepper in HABAFARM RUN 🌶️')}><Send size={17} /> Share Pepper Invite</button>}
         </>}
       </section>}
 
       {profile && screen !== 'run' && <nav className="telegram-nav" aria-label="Main menu">
         <button aria-current={screen === 'home' ? 'page' : undefined} onClick={() => open('home')}><Footprints /> Run</button>
+        <button aria-current={screen === 'peppers' ? 'page' : undefined} onClick={() => { open('peppers'); reloadProfile(); }}><Gift /> Peppers</button>
         <button aria-current={screen === 'rank' ? 'page' : undefined} onClick={() => open('rank')}><Trophy /> Rankings</button>
         <button aria-current={screen === 'invite' ? 'page' : undefined} onClick={() => open('invite')}><Gift /> Invite</button>
       </nav>}
