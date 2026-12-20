@@ -1,7 +1,7 @@
 import type { PepperVariety } from '../game/peppers';
 
-export interface Player { id: string; name: string; photo: string; bestMM: number; earned: number }
-export type Character = 'sumo' | 'sheikh' | 'athlete';
+export interface Player { id: string; name: string; photo: string; bestMM: number; totalMM: number; bestScore: number; earned: number }
+export type Character = 'sumo' | 'sheikh' | 'athlete' | 'bald' | 'mei' | 'blonde' | 'noor' | 'mali' | 'max';
 export interface Checkpoint { lng: number; lat: number; heading: number; id?: string; mm?: number; reverse?: boolean }
 export interface Experience { collected: number; days: number; xp: number }
 export interface DuelState {
@@ -14,7 +14,10 @@ export interface DuelState {
   boost: boolean;
   result?: 'won' | 'lost' | 'cancelled';
 }
+export interface Daily { day: string; mm: number; peppers: number }
+export interface Obstacle { at: number; kind: 'jump' | 'slide' | 'dodge'; mask: number }
 export interface Profile {
+  daily?: Daily;
   character?: Character;
   stats: Experience;
   checkpoint?: Checkpoint;
@@ -27,10 +30,32 @@ export interface Profile {
   token?: string;
   notice?: string;
 }
-export interface Drop { number: number; at: number; lane: number; high: boolean; variety: PepperVariety }
-export interface RunPose { lng: number; lat: number; heading: number; air: number }
+export interface Drop {
+  kind?: 'regular' | 'magnet' | 'gold' | 'rare' | 'double' | 'bonus';
+  lift?: number;
+  points?: number;
+  number: number; at: number; lane: number; high: boolean; variety: PepperVariety }
+export interface RunPose { lng: number; lat: number; heading: number; air: number; slide?: number }
 export interface NearbyRunner extends RunPose { character: Character; id: string; running: boolean }
+export type Hunter = 'wolf' | 'bear' | 'lion' | 'dinosaur' | 'reaper';
 export interface RunState {
+  sharedKM?: number;
+  shareUntilMM?: number;
+  hunter?: Hunter;
+  chaseMM?: number;
+  caughtMS?: number;
+  score: number;
+  combo: number;
+  hits: number;
+  slideMS: number;
+  slideDuration: number;
+  stumbleMS: number;
+  magnetMS: number;
+  doubleMS: number;
+  radius: number;
+  daily: Daily;
+  dailyBonus?: number;
+  obstacles?: Obstacle[];
   duel?: DuelState;
   id: string;
   sequence: number;
@@ -53,14 +78,16 @@ export interface TelegramApp {
   initData: string;
   ready(): void;
   expand(): void;
+  isActive?: boolean;
   isFullscreen?: boolean;
   requestFullscreen?(): void;
   disableVerticalSwipes?(): void;
   enableVerticalSwipes?(): void;
   openTelegramLink(url: string): void;
+  openLink?(url: string): void;
   isVersionAtLeast?(version: string): boolean;
-  onEvent?(event: 'deviceOrientationChanged', callback: () => void): void;
-  offEvent?(event: 'deviceOrientationChanged', callback: () => void): void;
+  onEvent?(event: 'deviceOrientationChanged' | 'activated' | 'deactivated', callback: () => void): void;
+  offEvent?(event: 'deviceOrientationChanged' | 'activated' | 'deactivated', callback: () => void): void;
   DeviceOrientation?: {
     isStarted: boolean;
     beta: number;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Copy, Send, Swords, Trophy } from 'lucide-react';
+import { ShareScore } from './ShareScore';
 import { getFruitBadge } from '../game/cropArt';
 import { PEPPERS } from '../game/peppers';
 import { call, type Experience, type RunState } from './api';
@@ -125,7 +126,7 @@ export function DuelHUD({ state, room }: { state?: RunState; room: Room }) {
       <strong>{bridges[room.track].name} · 400 m</strong>
       {duel && <>
         <span>{duel.opponent} · {metres(duel.mm)} · {amount(duel.stats.xp)} XP</span>
-        <small>{amount(duel.stats.collected)} collected · {duel.stats.days} days in ChiliRun</small>
+        <small>{amount(duel.stats.collected)} peppers · {duel.stats.days} days</small>
         <progress max="400000" value={state.mm} aria-label="Your distance" />
         <progress max="400000" value={duel.mm} aria-label="Opponent distance" />
         {duel.boost && <b>Speed boost!</b>}
@@ -137,7 +138,7 @@ export function DuelHUD({ state, room }: { state?: RunState; room: Room }) {
   </>;
 }
 
-export function DuelResult({ room, state, close }: { room: Room; state: RunState; close: () => void }) {
+export function DuelResult({ token, room, state, close }: { token: string; room: Room; state: RunState; close: () => void }) {
   const duel = state.duel!;
   return <section className="telegram-card duel-result">
     <Trophy size={38} />
@@ -146,6 +147,7 @@ export function DuelResult({ room, state, close }: { room: Room; state: RunState
     <strong>You · {metres(state.mm)} &nbsp; / &nbsp; {duel.opponent} · {metres(duel.mm)}</strong>
     {duel.paid ? <><p>{duel.result === 'won' ? 'Added to your bag' : 'Opponent’s prize'}</p><Prize room={room} /></> :
       <p>No prize awarded. A runner must finish 400 m.</p>}
+    {state.mm > 0 && <ShareScore token={token} mode="run" />}
     <button className="telegram-primary" onClick={close}>Back to home</button>
   </section>;
 }

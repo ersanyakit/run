@@ -86,7 +86,7 @@ func lockDuel(tx *gorm.DB, code string) (*Duel, error) {
 
 func (s *service) duelRoutes(member fiber.Router) {
 	view := func(d *Duel) fiber.Map {
-		return fiber.Map{"hostStats": d.Host.Stats, "guestStats": d.Guest.Stats, "reward": d.Reward, "variety": d.Variety, "track": d.Track, "code": d.Code, "link": s.link("d_" + d.Code), "host": d.Host.Name, "guest": d.Guest.Name, "joined": d.Guest.PlayerID != 0}
+		return fiber.Map{"hostStats": d.Host.Stats, "guestStats": d.Guest.Stats, "reward": d.Reward, "variety": d.Variety, "track": d.Track, "code": d.Code, "link": s.duelURL(d.Code), "host": d.Host.Name, "guest": d.Guest.Name, "joined": d.Guest.PlayerID != 0}
 	}
 	member.Post("/duels", limiter.New(limiter.Config{Max: 30, Expiration: time.Minute}), func(c fiber.Ctx) error {
 		var input struct {
@@ -198,11 +198,8 @@ func (d *Duel) commitTick(tx *gorm.DB, state *duelState, r Run) error {
 }
 
 func validTrack(track string) bool {
-	switch track {
-	case "osmangazi", "galata", "temmuz", "bogazici":
-		return true
-	}
-	return false
+	_, ok := bridgeNames[track]
+	return ok
 }
 
 func (d *Duel) leave(id int64, now time.Time) {

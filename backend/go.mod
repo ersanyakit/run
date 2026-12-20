@@ -6,6 +6,7 @@ require (
 	github.com/gofiber/contrib/v3/socketio v1.3.16
 	github.com/gofiber/contrib/v3/websocket v1.3.4
 	github.com/gofiber/fiber/v3 v3.8.0
+	golang.org/x/image v0.43.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 )

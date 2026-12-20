@@ -28,7 +28,7 @@ export function StreetArenas({ map, arenas }: { map: WorldMap; arenas?: VillageA
   return null;
 }
 
-export function StreetScene({ map, runnerView = false }: { map: WorldMap; runnerView?: boolean }) {
+export function StreetScene({ map, runnerView = false, forest = false }: { map: WorldMap; runnerView?: boolean; forest?: boolean }) {
   useEffect(() => {
     if (!map.getSource('openmaptiles')) return;
     const buildings = 'walk-buildings';
@@ -55,7 +55,14 @@ export function StreetScene({ map, runnerView = false }: { map: WorldMap; runner
     });
     const heightLimit = runnerView ? 22 : 40;
     const roof: ExpressionSpecification = ['min', heightLimit, ['max', 2, ['to-number', ['get', 'render_height'], 6]]];
-    map.addLayer({ id: buildings, type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+    const terrain = forest ? ['land-base','landcover-park','landuse-park','park-fill'] : [];
+    const previous = terrain.filter(id => map.getLayer(id)).map(id => {
+      const property = id === 'land-base' ? 'background-color' : 'fill-color';
+      const color = map.getPaintProperty(id, property);
+      map.setPaintProperty(id, property, id === 'land-base' ? '#569642' : '#307f49');
+      return { id, property, color } as const;
+    });
+    if (!forest) map.addLayer({ id: buildings, type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
       ...(runnerView ? { filter: ['!=', ['to-string', ['get', 'hide_3d']], 'true'] as const } : {}),
       paint: {
         'fill-extrusion-color': ['interpolate', ['linear'], ['to-number', ['get', 'render_height'], 6],
@@ -69,9 +76,12 @@ export function StreetScene({ map, runnerView = false }: { map: WorldMap; runner
     });
     return () => {
       if (!map.getStyle()) return;
+      for (const { id, property, color } of previous) {
+        if (map.getLayer(id)) map.setPaintProperty(id, property, color);
+      }
       hidden.forEach((id, i) => { if (map.getLayer(id)) map.setLayoutProperty(id,'visibility',visibility[i]); });
       for (const id of [...layers, road, buildings]) if (map.getLayer(id)) map.removeLayer(id);
     };
-  }, [map, runnerView]);
+  }, [map, runnerView, forest]);
   return null;
 }

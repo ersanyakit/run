@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import type { Character, Checkpoint, Drop, Reply, RunPose, RunState } from './api';
 import type { Course } from './course';
-import { runHaptic } from './sound';
+import { playRunSound, runHaptic } from './sound';
+import { jumpDuration, defaultSlideDuration, bufferDelay, motion } from './motion';
 
-export const jumpDuration = 720;
 const tickInterval = 120;
 const inputInterval = 70;
 
@@ -22,7 +22,13 @@ export function useRunner(token: string, course: Course | undefined, character: 
   const desiredLane = useRef(1);
   const ending = useRef(false);
   const jumpAt = useRef(-Infinity);
-  const jumpQueued = useRef(false);
+  const slideAt = useRef(-Infinity);
+  const actionQueued = useRef<'jump' | 'slide' | undefined>(undefined);
+  const buffered = useRef<number | undefined>(undefined);
+  const clearBuffer = useCallback(() => {
+    window.clearTimeout(buffered.current);
+    buffered.current = undefined;
+  }, []);
   const turnQueued = useRef(false);
   const turnAt = useRef(-Infinity);
   const latest = useRef<RunUpdate | undefined>(undefined);
@@ -46,13 +52,29 @@ export function useRunner(token: string, course: Course | undefined, character: 
   }, []);
 
   const turn = useCallback((direction: number) => steer(desiredLane.current + direction), [steer]);
-  const jump = useCallback(() => {
-    if (ending.current || !latest.current?.live || performance.now() - jumpAt.current < jumpDuration) return;
-    jumpAt.current = performance.now();
-    jumpQueued.current = true;
-    wake.current();
-    runHaptic('jump');
+  const act = useCallback((action: 'jump' | 'slide') => {
+    const now = performance.now();
+    const current = latest.current;
+    if (ending.current || !current?.live || (actionQueued.current && !(action === 'jump' && actionQueued.current === 'slide')) || buffered.current !== undefined) return;
+    const delay = bufferDelay(now, jumpAt.current, slideAt.current, current.state.slideDuration || defaultSlideDuration, action);
+    if (delay === undefined) return;
+    const begin = () => {
+      buffered.current = undefined;
+      const at = performance.now();
+      if (document.hidden || ending.current || !latest.current?.live || at-now > delay+motion.bufferMS) return;
+      if (action === 'jump') {
+        slideAt.current = -Infinity;
+        jumpAt.current = at;
+      } else slideAt.current = at;
+      actionQueued.current = action;
+      wake.current();
+      runHaptic(action === 'jump' ? 'jump' : 'lane');
+    };
+    if (delay > 0) buffered.current = window.setTimeout(begin, Math.ceil(delay));
+    else begin();
   }, []);
+  const jump = useCallback(() => act('jump'), [act]);
+  const slide = useCallback(() => act('slide'), [act]);
   const turnBack = useCallback(() => {
     const current = latest.current;
     const now = performance.now();
@@ -63,7 +85,9 @@ export function useRunner(token: string, course: Course | undefined, character: 
   }, []);
   function stop() {
     ending.current = true;
-    jumpQueued.current = turnQueued.current = false;
+    clearBuffer();
+    actionQueued.current = undefined;
+    turnQueued.current = false;
     if (latest.current) latest.current.live = false;
     wake.current();
   }
@@ -72,7 +96,7 @@ export function useRunner(token: string, course: Course | undefined, character: 
       path: '/socket.io/', transports: ['websocket', 'polling'], tryAllTransports: true,
       auth: { token }, autoConnect: false, reconnectionDelay: 600, reconnectionDelayMax: 4500, timeout: 5000,
   }), [token]);
-  const [online, setOnline] = useState<number>();
+  const [online, setOnline] = useState<{ count: number; revision: number }>();
   const authenticated = useRef(false);
 
   // One connection spans the menus, lobby and run. A run attaches its own
@@ -84,7 +108,7 @@ export function useRunner(token: string, course: Course | undefined, character: 
     socket.on('players.online', (update: { revision: number; count: number }) => {
       if (update.revision <= revision) return;
       revision = update.revision;
-      setOnline(update.count);
+      setOnline(update);
     });
     socket.on('disconnect', () => { authenticated.current = false; setOnline(undefined); });
     const visibility = () => {
@@ -115,9 +139,10 @@ export function useRunner(token: string, course: Course | undefined, character: 
     pose.current = undefined;
     desiredLane.current = 1;
     ending.current = false;
-    jumpAt.current = -Infinity;
+    jumpAt.current = slideAt.current = -Infinity;
     turnAt.current = -Infinity;
-    jumpQueued.current = turnQueued.current = false;
+    actionQueued.current = undefined;
+    turnQueued.current = false;
 
     const clientKey = crypto.randomUUID();
     let active = true;
@@ -125,14 +150,17 @@ export function useRunner(token: string, course: Course | undefined, character: 
     let waiting = false;
     let generation = 0;
     let sentAt = -Infinity;
+    let nextCallMM: number | undefined;
     let timer: number | undefined;
 
     const pause = () => {
+      clearBuffer();
       generation++;
       ready = waiting = false;
       window.clearTimeout(timer);
-      jumpQueued.current = turnQueued.current = false;
-      jumpAt.current = -Infinity;
+      actionQueued.current = undefined;
+      turnQueued.current = false;
+      jumpAt.current = slideAt.current = -Infinity;
       if (latest.current) latest.current.live = false;
     };
     const reconnect = () => {
@@ -156,8 +184,31 @@ export function useRunner(token: string, course: Course | undefined, character: 
       const receivedAt = performance.now();
       const sampledAt = receivedAt - Math.min(100, (receivedAt - sentAt) / 2);
       latest.current = { state: info, sampledAt, receivedAt, live: !ending.current && !info.closed && (!info.duel || info.duel.phase === 'racing') };
-      if (!jumpQueued.current) {
-        jumpAt.current = info.jumpRemainingMS > 0 ? sampledAt - jumpDuration + info.jumpRemainingMS : -Infinity;
+      if (!actionQueued.current) {
+        // Preserve immediate local takeoff while the server acknowledges it.
+        const sync = (start: number, left: number, duration: number) => {
+          // Keep the takeoff timestamp through the landing spring.
+          if (!left) return !resuming && receivedAt-start >= duration-50 ? start : -Infinity;
+          const estimated = sampledAt - duration + left;
+          // A delayed acknowledgement must not restart the same animation.
+          return !resuming && Number.isFinite(start) && receivedAt-start < duration+motion.bufferMS ? start : estimated;
+        };
+        jumpAt.current = sync(jumpAt.current, info.jumpRemainingMS, jumpDuration);
+        slideAt.current = sync(slideAt.current, info.slideMS, info.slideDuration);
+      }
+      // Process collisions on acknowledged ticks, including when the renderer skips a frame.
+      if (latest.current.live && !resuming) {
+        if (previous && info.hits > previous.hits) {
+          runHaptic(info.caughtMS ? 'catch' : 'hit');
+          playRunSound(info.caughtMS ? 'catch' : 'hit',info.hunter);
+          nextCallMM=info.mm+155000;
+        } else if (info.hunter && !info.duel) {
+          nextCallMM ??= info.mm+6500;
+          if (info.mm>=nextCallMM) {
+            playRunSound('pursuit',info.hunter);
+            nextCallMM=info.mm+190000;
+          }
+        }
       }
       setState(info);
       setIssue('');
@@ -173,29 +224,40 @@ export function useRunner(token: string, course: Course | undefined, character: 
       if (!active || !socket.connected || !ready || waiting || !latest.current) return;
       window.clearTimeout(timer);
       const current = latest.current.state;
-      const pending = ending.current || jumpQueued.current || turnQueued.current || current.eligible.length > 0 ||
+      const pending = ending.current || actionQueued.current || turnQueued.current || current.eligible.length > 0 ||
         (desiredLane.current !== current.lane && current.speedMM > 0);
       const wait = (pending ? inputInterval : tickInterval) - (performance.now() - sentAt);
       if (wait > 0) { timer = window.setTimeout(schedule, wait); return; }
 
-      const sendingJump = jumpQueued.current;
+      const action = actionQueued.current;
       const sendingTurn = turnQueued.current && current.speedMM > 0;
-      jumpQueued.current = turnQueued.current = false;
+      actionQueued.current = undefined;
+      turnQueued.current = false;
       sentAt = performance.now();
       waiting = true;
       const request = generation;
       socket.timeout(1600).emit('run.tick', {
         id: current.id, sequence: current.sequence + 1,
         lane: current.lane + Math.sign(desiredLane.current - current.lane),
-        jump: sendingJump, turn: sendingTurn, claim: current.eligible, autoCollect: true,
+        jump: action === 'jump', slide: action === 'slide', turn: sendingTurn, claim: current.eligible, autoCollect: true,
         pose: pose.current, checkpoint: course.room ? undefined : checkpoint.current,
         finish: ending.current && !current.eligible.length,
       }, (err: Error | null, reply: Reply) => {
         if (!active || request !== generation) return;
         waiting = false;
         if (err) { reconnect(); return; }
-        if (reply?.state?.sequence === current.sequence && !ending.current) {
-          jumpQueued.current ||= sendingJump;
+        const ack = reply?.state;
+        // The previous action may have reached the server a tick later than
+        // its local animation. Retry only until the predicted buffer expires.
+        if (ack && action && !actionQueued.current && !ending.current && !ack.closed) {
+          const remaining = action === 'jump' ? ack.jumpRemainingMS : ack.slideMS;
+          const initiated = action === 'jump' ? jumpAt.current : slideAt.current;
+          if (remaining <= motion.bufferMS && performance.now()-initiated < motion.bufferMS) {
+            actionQueued.current = action;
+          }
+        }
+        if (ack?.sequence === current.sequence && !ending.current) {
+          actionQueued.current ??= action;
           turnQueued.current ||= sendingTurn;
         }
         if (apply(reply, false)) schedule();
@@ -241,7 +303,7 @@ export function useRunner(token: string, course: Course | undefined, character: 
       wake.current = restart.current = () => {};
       latest.current = undefined;
     };
-  }, [course, socket, character]);
+  }, [course, socket, character, clearBuffer]);
 
-  return { online, state, latest, pose, checkpoint, issue, ended, jumpAt, turn, steer, turnBack, jump, stop, reconnect: () => restart.current() };
+  return { online, state, latest, pose, checkpoint, issue, ended, jumpAt, slideAt, desiredLane, turn, steer, turnBack, jump, slide, stop, reconnect: () => restart.current() };
 }

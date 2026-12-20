@@ -1,0 +1,122 @@
+.telegram-run-hud {
+  position:absolute; top:calc(var(--top) + 10px); left:var(--left); right:var(--right);
+  z-index:4; display:flex; align-items:center; gap:6px; pointer-events:none;
+}
+.run-medal {
+  --light:#abfcff; --gem:#19c6fb; --deep:#0753a3;
+  position:relative; display:grid; grid-template:100% / 100%; place-items:center; flex:none; width:36px; aspect-ratio:1;
+  border-radius:50%; border:2px solid #152039;
+  background:radial-gradient(circle at 35% 14%,var(--light),var(--gem) 43%,var(--deep) 80%);
+  box-shadow:inset 0 2px 0 #fff9,inset 0 -3px 1px #06195554,0 2px 0 #09152f;
+}
+.medal-peppers { --light:#fff7ae; --gem:#ffaa31; --deep:#e83f0a; }
+.medal-score { --light:#fff4ff; --gem:#af76ff; --deep:#6330a9; }
+.run-medal > * { width:108%; height:108%; max-width:none; filter:drop-shadow(0 1px 1px #23102a85); }
+.run-medal img { transform:rotate(17deg); object-fit:contain; }
+.medal-score svg { width:91%; height:91%; }
+.run-counter {
+  position:relative; display:flex; gap:5px; align-items:center; height:31px; min-width:0;
+  padding:0 12px 0 0; margin-left:3px;
+  background:linear-gradient(#415476,#233455 45%,#182646 48%,#0f1731);
+  border:2px solid #11172e; border-radius:24px 12px 12px 24px;
+  box-shadow:inset 0 1px #c4e9ffaf,inset 0 -2px #509eff54,0 2px 0 #0c1026,0 3px 5px #0004;
+}
+.run-counter .run-medal { margin-left:-6px; }
+.run-counter strong, .telegram-stats strong, .run-feedback strong, .x-share {
+  font:italic 950 18px/1 system-ui,sans-serif; letter-spacing:-.035em;
+  font-variant-numeric:tabular-nums; white-space:nowrap; color:#fff;
+  text-shadow:0 2px #0a1129;
+}
+.run-counter:first-child strong { color:#d1fcff; }
+.run-counter:nth-child(2) strong { color:#ffe597; }
+.telegram-run-hud button {
+  pointer-events:auto; display:grid; flex:none; place-items:center; position:relative;
+  width:39px; height:39px; padding:0; cursor:pointer; color:#fff4d0;
+  border:2px solid #141e36; border-radius:50%;
+  background:linear-gradient(#536887,#293854 48%,#1d2a48 50%,#273351);
+  box-shadow:inset 0 2px 1px #ffffff69,inset 0 -3px #0b112f70,0 2px #101832,0 4px 6px #0003;
+}
+.telegram-run-hud button::before { content:''; position:absolute; inset:-4px; border-radius:50%; }
+.telegram-run-hud button svg { stroke-width:2.7; filter:drop-shadow(0 1px 1px #13183b87); }
+.telegram-run-hud .telegram-tilt { margin-left:auto; }
+.telegram-run-hud .telegram-tilt[aria-pressed=true] { background:linear-gradient(#90ffe8,#1cd5bd 48%,#00a295 50%,#078386); color:#10273b; }
+.telegram-run-hud .telegram-stop { color:#fffada; background:linear-gradient(#ffb486,#ff664e 48%,#eb3a32 50%,#ad222f); }
+.telegram-run-hud .telegram-stop svg { width:15px; }
+.telegram-run-hud button:active,.x-share:active { transform:translateY(2px); filter:brightness(1.14); }
+
+.run-feedback { gap:6px; font-style:italic; }
+.run-feedback > * {
+  display:flex; align-items:center; gap:4px; padding:3px 10px 4px 7px;
+  font-weight:900; height:25px; border-radius:12px 6px 12px 6px;
+  color:#94ffed; background:linear-gradient(165deg,#233b59f5,#101633eb);
+  box-shadow:0 2px 0 #090d21, inset 0 1px #c6faff7d; text-shadow:0 1px 1px #101125;
+}
+.run-feedback strong { color:#ffdf60; font-size:16px; }
+.run-feedback strong small { font-size:10px; text-transform:uppercase; letter-spacing:0; }
+.run-feedback .run-medal { width:27px; margin-left:-8px; }
+.run-signals[data-duel=true] .run-feedback strong { font-size:13px; padding-inline:7px; }
+.run-signals[data-duel=true] .run-feedback strong small { display:none; }
+.run-feedback b { color:#fff2af; background:linear-gradient(#b84213,#762332); }
+.run-feedback b svg { color:#ffda43; stroke-width:2.5; }
+.telegram-stats {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:28px 0 18px;
+  border-radius:16px; background:linear-gradient(#302133a6,#100e20ad);
+  box-shadow:0 2px 0 #07081a, inset 0 1px #ffe7a350; padding:0 0 12px;
+}
+.telegram-stats > div {
+  text-align:center; color:#efdbbd; font-size:10px; font-weight:850; text-transform:uppercase;
+  letter-spacing:.065em; border-right:1px solid #f4daab24; container-type:inline-size;
+}
+.telegram-stats > div:last-child { border:0; }
+.telegram-stats .run-medal { margin:-15px auto 6px; }
+.telegram-stats strong { display:block; margin-top:3px; text-transform:none; font-size:clamp(12px,16cqi,19px); }
+
+.x-share {
+  --shine:#fff5af; --bright:#ffcb46; --base:#ff9126; --shade:#b6420b;
+  position:relative; display:flex; align-items:center; justify-content:center; gap:8px;
+  color:#25162a; border:2px solid #181730; background:linear-gradient(174deg,var(--shine),var(--bright) 46%,var(--base) 48%,var(--bright));
+  box-shadow:inset 0 2px #fff9,inset 0 -3px var(--shade),0 3px 0 #12142b,0 6px 9px #090c2455;
+  text-shadow:0 1px #fff7; font-size:15px; letter-spacing:.01em; cursor:pointer; touch-action:manipulation;
+  border-radius:24px 12px 24px 12px; text-transform:uppercase; padding:5px 14px 7px;
+}
+.x-emblem {
+  display:grid; place-items:center; width:34px; height:34px; flex:none; color:white;
+  background:linear-gradient(140deg,#394054,#080d1c 55%); border:2px solid #0b0f21;
+  box-shadow:inset 0 1px #fff6,0 1px 1px #fff8; border-radius:50%;
+}
+.x-emblem svg { width:19px; height:19px; }
+.duel-result .x-share svg { margin:0; color:inherit; }
+.board-share { width:100%; margin:6px 0 19px; min-height:48px; }
+.board-share > svg { margin-left:4px; stroke-width:3; }
+.run-share {
+  position:absolute; bottom:calc(var(--bottom) + 78px); right:var(--right); z-index:4;
+  min-height:48px; font-size:12px; padding:5px 11px 7px 5px; gap:5px;
+}
+.run-share[data-boost] { padding-bottom:10px; }
+.run-share .x-prize { display:grid; gap:2px; text-align:left; font-size:10px; }
+.run-share strong { font-size:14px; display:flex; align-items:center; gap:1px; }
+.run-share[data-boost=active] { --shine:#dcfff0; --bright:#72ffe0; --base:#1cd9c6; --shade:#087978; }
+.run-share i,.run-share[data-boost]::after {
+  position:absolute; content:''; bottom:5px; left:12px; right:20px; height:4px; border-radius:4px; background:#26152b;
+}
+.run-share i { z-index:1; background:#90ffff; box-shadow:0 0 3px #05ccff; transform-origin:left; }
+@media(max-width:440px) {
+  .run-counter strong { font-size:16px; }
+}
+@media(max-width:399px) {
+  .telegram-run-hud { gap:4px; }
+  .telegram-run-hud button { height:36px; width:36px; }
+  .run-counter { padding-right:8px; gap:3px; height:28px; }
+  .run-counter strong { font-size:14px; }
+  .run-counter .run-medal { width:32px; }
+}
+@media(max-width:359px) {
+  .telegram-run-hud button { height:33px; width:33px; }
+  .run-counter strong { font-size:12px; }
+  .run-feedback { gap:4px; font-size:11px; }
+  .run-feedback strong { font-size:14px; }
+  .run-share[data-boost] { gap:3px; padding-right:8px; }
+  .run-share strong { font-size:12px; }
+  .run-counter .run-medal { width:28px; }
+  .run-counter { padding-right:6px; }
+}

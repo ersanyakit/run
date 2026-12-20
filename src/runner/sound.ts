@@ -1,119 +1,359 @@
+import type { Hunter } from './api';
+import huntersURL from './audio/hunters.mp3';
 import { pickupStrike } from './gamelan';
 import musicURL from './audio/gamelan-loop.mp3';
 
-type Sound = 'start' | 'step' | 'jump' | 'land' | 'pepper' | 'pickup' | 'finish';
+type Sound = 'pursuit' | 'start' | 'step' | 'jump' | 'land' | 'pepper' | 'pickup' | 'hit' | 'slide' | 'catch' | 'finish';
 const musicVolume = .39;
 let context: AudioContext | undefined;
 let master: GainNode | undefined;
 let enabled = true;
 let noise: AudioBuffer | undefined;
 let music: AudioBuffer | undefined;
+let voices: AudioBuffer | undefined;
+let loadingVoices = false;
+let voiceRetry: number | undefined;
+let voiceDelay = 500;
+let currentVoice: AudioBufferSourceNode | undefined;
+let bed: GainNode | undefined;
+const voiceIndex: Record<Hunter, number> = { wolf:0, bear:1, lion:2, dinosaur:3, reaper:4 };
 let musicLoad: Promise<void> | undefined;
 let musicWanted = false;
+let inactive = false;
+let retryTimer: number | undefined;
+let retryDelay = 500;
+let resuming: Promise<void> | undefined;
+let resumeAt = -Infinity;
+const audible = () => enabled && !document.hidden && !inactive;
 let musicOffset = 0;
 let playing: { source: AudioBufferSourceNode; gain: GainNode; startedAt: number } | undefined;
 
+function clearRetry() {
+  window.clearTimeout(retryTimer);
+  retryTimer = undefined;
+}
+
 async function decode(ctx: AudioContext, url: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('Run audio unavailable');
-  return ctx.decodeAudioData(await response.arrayBuffer());
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error('Run audio unavailable');
+    return await ctx.decodeAudioData(await response.arrayBuffer());
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 function prepareRunAudio() {
   const ctx = context;
-  if (!ctx || !enabled) return;
-  musicLoad ??= decode(ctx, musicURL).then(buffer => {
+  if (ctx && audible() && !voices && !loadingVoices && voiceRetry===undefined) {
+    loadingVoices = true;
+    void decode(ctx,huntersURL).then(buffer=>{
+      if (buffer.duration<11.7) throw new Error('Incomplete chase audio');
+      voices=buffer;
+      voiceDelay=500;
+    }).catch(()=>{
+      if (!musicWanted || !audible()) return;
+      voiceRetry=window.setTimeout(()=>{
+        voiceRetry=undefined;
+        if (musicWanted) prepareRunAudio();
+      },voiceDelay);
+      voiceDelay=Math.min(8000,voiceDelay*2);
+    }).finally(()=>{loadingVoices=false;});
+  }
+  if (!ctx || ctx.state === 'closed' || !audible() || music || musicLoad || retryTimer !== undefined) return;
+  musicLoad = decode(ctx, musicURL).then(buffer => {
     if (ctx !== context) return;
     music = buffer;
+    retryDelay = 500;
     syncMusic();
-  }).catch(() => { if (ctx === context) musicLoad = undefined; });
+  }).catch(() => {
+    if (ctx !== context || !musicWanted || !audible()) return;
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      if (musicWanted) prepareRunAudio();
+    }, retryDelay);
+    retryDelay = Math.min(15000, retryDelay * 2);
+  }).finally(() => { if (ctx === context) musicLoad = undefined; });
+}
+
+function stopVoice() {
+  window.clearTimeout(voiceRetry);
+  voiceRetry=undefined;
+  if (currentVoice) {
+    currentVoice.stop();
+    currentVoice=undefined;
+  }
+  if (context && bed && context.state!=='closed') {
+    bed.gain.cancelScheduledValues(context.currentTime);
+    bed.gain.setTargetAtTime(1,context.currentTime,.025);
+  }
 }
 
 function syncMusic() {
   const ctx = context;
-  if (!musicWanted || !enabled || document.hidden || ctx?.state !== 'running') {
+  if (!musicWanted || !audible() || ctx?.state !== 'running') {
+    stopVoice();
     if (ctx && playing && music) {
       musicOffset = (musicOffset + ctx.currentTime - playing.startedAt) % music.duration;
-      playing.gain.gain.cancelScheduledValues(ctx.currentTime);
-      playing.gain.gain.setTargetAtTime(0, ctx.currentTime, .035);
-      playing.source.stop(ctx.currentTime + .16);
+      const old = playing;
       playing = undefined;
+      if (ctx.state === 'running') {
+        old.gain.gain.cancelScheduledValues(ctx.currentTime);
+        old.gain.gain.setTargetAtTime(0, ctx.currentTime, .035);
+        old.source.stop(ctx.currentTime + .16);
+      } else {
+        old.gain.disconnect();
+        if (ctx.state !== 'closed') old.source.stop();
+      }
     }
     if (!musicWanted) musicOffset = 0;
     return;
   }
-  if (playing || !music || !master) return;
+  if (playing || !music || !bed) return;
   const source = ctx.createBufferSource(), gain = ctx.createGain();
   source.buffer = music;
   source.loop = true;
   gain.gain.setValueAtTime(0, ctx.currentTime);
   gain.gain.setTargetAtTime(musicVolume, ctx.currentTime, .13);
-  source.connect(gain).connect(master);
+  source.connect(gain).connect(bed);
   source.start(ctx.currentTime, musicOffset);
   playing = { source, gain, startedAt: ctx.currentTime };
+  source.onended = () => {
+    if (playing?.source !== source) return;
+    playing = undefined;
+    syncMusic();
+  };
 }
 
 export function setRunMusic(active: boolean) {
   musicWanted = active;
-  if (active) prepareRunAudio();
-  syncMusic();
+  if (active) void unlockRunSound();
+  else {
+    clearRetry();
+    retryDelay = 500;
+    syncMusic();
+  }
+}
+
+function updateOutput() {
+  if (context && context.state !== 'closed' && master) {
+    master.gain.cancelScheduledValues(context.currentTime);
+    master.gain.setTargetAtTime(audible() ? .8 : 0, context.currentTime, .015);
+  }
+  if (audible() && musicWanted) void unlockRunSound();
+  else {
+    clearRetry();
+    syncMusic();
+  }
 }
 
 export function setRunSound(value: boolean) {
   enabled = value;
-  if (context && master) master.gain.setTargetAtTime(value ? .8 : 0, context.currentTime, .015);
-  syncMusic();
+  updateOutput();
 }
 
-// Call synchronously from touch, click or key events so iOS can grant audio playback.
-export function unlockRunSound(preload = false): Promise<void> {
-  syncMusic();
-  if (preload || musicWanted) prepareRunAudio();
-  if (!enabled || document.hidden || context?.state === 'running') return Promise.resolve();
+// A WebView can leave resume() pending until a trusted gesture. A later tap
+// must still call resume synchronously, without accumulating queued footsteps.
+export function unlockRunSound(preload = false, gesture = false): Promise<void> {
+  if (!audible()) return Promise.resolve();
   try {
-    const BrowserAudio = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!BrowserAudio) return Promise.resolve();
-    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
-    if (session) {
-      try { session.type = 'playback'; } catch { /* Optional in WebViews. */ }
-    }
     if (!context || context.state === 'closed') {
-      context = new BrowserAudio();
-      master = context.createGain();
+      const BrowserAudio = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!BrowserAudio) return Promise.resolve();
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (session) {
+        try { session.type = 'playback'; } catch { /* Optional in WebViews. */ }
+      }
+      const created = new BrowserAudio();
+      context = created;
+      master = created.createGain();
       master.gain.value = .8;
-      master.connect(context.destination);
+      master.connect(created.destination);
+      bed=created.createGain();
+      bed.connect(master);
       noise = undefined;
-      music = undefined;
       musicLoad = undefined;
       playing = undefined;
-      const created = context;
-      created.addEventListener('statechange', () => { if (context === created) syncMusic(); });
+      resuming = undefined;
+      clearRetry();
+      // An already decoded AudioBuffer can be reused by the new context.
+      created.addEventListener('statechange', () => {
+        if (context !== created) return;
+        syncMusic();
+        if (created.state !== 'running' && musicWanted && audible()) void unlockRunSound();
+      });
     }
-    const primer = context.createBufferSource();
-    primer.buffer = context.createBuffer(1, 1, context.sampleRate);
+    if (preload || musicWanted) prepareRunAudio();
+    const ctx = context;
+    if (ctx.state === 'running') {
+      syncMusic();
+      return Promise.resolve();
+    }
+    const now = performance.now();
+    if (!gesture && resuming && now - resumeAt < 1000) return resuming;
+    resumeAt = now;
+    const primer = ctx.createBufferSource();
+    primer.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
     primer.connect(master!);
     primer.start();
-    const resume = context.resume();
-    if (preload || musicWanted) prepareRunAudio();
-    return resume.then(syncMusic, () => {});
+    const pending = ctx.resume().then(() => {
+      if (ctx === context) syncMusic();
+    }, () => {}).finally(() => { if (resuming === pending) resuming = undefined; });
+    resuming = pending;
+    return pending;
   } catch { return Promise.resolve(); }
 }
 
-export function playRunSound(sound: Sound) {
+// Attach before a duel invitation can start a run asynchronously.
+export function bindRunAudio() {
+  const app = window.Telegram?.WebApp;
+  let check: number | undefined;
+  // Native openLink can return via focus, visibilitychange or activated in
+  // any order. isActive is occasionally still stale inside those callbacks.
+  const wake = () => {
+    if (document.hidden) return;
+    inactive = false;
+    updateOutput();
+    window.clearTimeout(check);
+    const ctx = context, clock = ctx?.currentTime;
+    if (!ctx || !musicWanted || !enabled) return;
+    check = window.setTimeout(() => {
+      if (!audible() || !musicWanted || ctx !== context) return;
+      // iOS can report running after a handoff with a stalled audio clock.
+      if (ctx.state === 'running' && ctx.currentTime === clock) {
+        context = undefined;
+        master = undefined;
+        playing = undefined;
+        void ctx.close().catch(() => {});
+      }
+      void unlockRunSound();
+    }, 450);
+  };
+  const down = () => {
+    if (document.hidden) return;
+    if (inactive) wake();
+    if (context?.state !== 'running') void unlockRunSound(false, true);
+  };
+  const hide = () => {
+    window.clearTimeout(check);
+    inactive = true;
+    updateOutput();
+  };
+  const visibility = () => document.hidden ? hide() : wake();
+  const online = () => { clearRetry(); retryDelay = 500; updateOutput(); };
+  const gestures = ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const;
+  for (const name of gestures) window.addEventListener(name, down, { capture: true, passive: true });
+  window.addEventListener('focus', wake);
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('pagehide', hide);
+  window.addEventListener('online', online);
+  document.addEventListener('visibilitychange', visibility);
+  app?.onEvent?.('activated', wake);
+  app?.onEvent?.('deactivated', hide);
+  if (app?.isActive === false || document.hidden) hide();
+  else wake();
+  return () => {
+    window.clearTimeout(check);
+    for (const name of gestures) window.removeEventListener(name, down, true);
+    window.removeEventListener('focus', wake);
+    window.removeEventListener('pageshow', wake);
+    window.removeEventListener('pagehide', hide);
+    window.removeEventListener('online', online);
+    document.removeEventListener('visibilitychange', visibility);
+    app?.offEvent?.('activated', wake);
+    app?.offEvent?.('deactivated', hide);
+    clearRetry();
+  };
+}
+
+export function playRunSound(sound: Sound, hunter?: Hunter) {
+  if (!audible()) return;
   if (context?.state === 'running') {
-    runSound(sound);
+    runSound(sound,hunter);
     return;
   }
   const started = performance.now();
   void unlockRunSound().then(() => {
-    if (performance.now() - started < 500) runSound(sound);
+    if (performance.now() - started < 500) runSound(sound,hunter);
   });
 }
 
-export function runSound(sound: Sound) {
+export function runSound(sound: Sound, hunter?: Hunter) {
   const ctx = context;
-  if (!enabled || !ctx || !master || ctx.state !== 'running' || document.hidden) return;
+  const output=bed;
+  if (!audible() || !ctx || !master || !output || ctx.state !== 'running') return;
   const now = ctx.currentTime;
+  if (hunter && (sound==='pursuit' || sound==='hit' || sound==='catch')) {
+    const distant=sound==='pursuit', caught=sound==='catch';
+    const start=now+.015;
+    const duration=caught ? 2.18 : distant ? 1.68 : 1.47;
+    // Keep one call per pack. Duck footsteps, pickup notes and music together.
+    currentVoice?.stop();
+    const source=ctx.createBufferSource(), envelope=ctx.createGain();
+    currentVoice=source;
+    source.onended=()=>{if (currentVoice===source) currentVoice=undefined;};
+    output.gain.cancelScheduledValues(now);
+    output.gain.setTargetAtTime(distant ? .55 : .28,now,.018);
+    output.gain.setTargetAtTime(1,start+duration-.22,.135);
+    envelope.gain.setValueAtTime(0,start);
+    envelope.gain.linearRampToValueAtTime(caught ? .86 : distant ? .54 : .74,start+.035);
+    envelope.gain.setTargetAtTime(0,start+duration-.32,.077);
+    envelope.connect(master);
+    if (voices) {
+      source.buffer=voices;
+      source.playbackRate.value=(caught ? .91 : distant ? 1.03 : .98)+Math.random()*.045;
+      source.connect(envelope);
+      source.start(start,voiceIndex[hunter]*2.4);
+    } else {
+      // A short filtered growl still plays on the first hit on slow networks.
+      prepareRunAudio();
+      const filter=ctx.createBiquadFilter();
+      filter.type='bandpass';
+      filter.frequency.setValueAtTime([720,285,430,360,960][voiceIndex[hunter]],start);
+      filter.frequency.exponentialRampToValueAtTime(154,start+duration);
+      source.loop=true;
+      source.buffer=footstepNoise(ctx);
+      source.connect(filter).connect(envelope);
+      source.start(start);
+    }
+    source.stop(start+duration);
+    if (caught) {
+      const cut = hunter==='reaper';
+      const attack=ctx.createBufferSource(), sweep=ctx.createBiquadFilter(), gain=ctx.createGain();
+      attack.buffer=footstepNoise(ctx);
+      attack.loop=true;
+      sweep.type='bandpass';
+      sweep.frequency.setValueAtTime(cut ? 470 : 2300,now+.17);
+      sweep.frequency.exponentialRampToValueAtTime(cut ? 4900 : 180,now+.36);
+      gain.gain.setValueAtTime(.001,now+.17);
+      gain.gain.linearRampToValueAtTime(.42,now+.29);
+      gain.gain.exponentialRampToValueAtTime(.001,now+.45);
+      attack.connect(sweep).connect(gain).connect(master);
+      attack.start(now+.17);
+      attack.stop(now+.45);
+      strike(ctx,master,now+.31,cut ? 1260 : 97,.15,cut ? .4 : .19);
+      if (!cut) strike(ctx,master,now+.49,72,.13,.16);
+    }
+    if (!distant) sound='hit';
+  }
+  if (sound==='pursuit') return;
+  if (sound === 'catch') {
+    const snap = ctx.createOscillator(), gain = ctx.createGain();
+    snap.type = 'triangle';
+    snap.frequency.setValueAtTime(95, now);
+    snap.frequency.exponentialRampToValueAtTime(485, now + .16);
+    snap.frequency.exponentialRampToValueAtTime(65, now + .37);
+    gain.gain.setValueAtTime(.001, now);
+    gain.gain.linearRampToValueAtTime(.2, now + .09);
+    gain.gain.exponentialRampToValueAtTime(.001, now + .39);
+    snap.connect(gain).connect(output);
+    snap.start(now);
+    snap.stop(now + .4);
+    strike(ctx, output, now + .29, 154, .18, .14);
+    return;
+  }
   if (sound === 'pickup') {
     const accent = playing && music
       ? pickupStrike(musicOffset + now - playing.startedAt, music.duration)
@@ -126,11 +366,29 @@ export function runSound(sound: Sound) {
     gain.gain.setValueAtTime(.001, now);
     gain.gain.exponentialRampToValueAtTime(.17, now + .008);
     gain.gain.exponentialRampToValueAtTime(.001, now + .085);
-    pop.connect(gain).connect(master);
+    pop.connect(gain).connect(output);
     pop.start(now);
     pop.stop(now + .09);
-    strike(ctx, master, now + accent.delay, root, .15, .18);
-    strike(ctx, master, now + accent.delay + .068, root * 1.5, .12, .28);
+    strike(ctx, output, now + accent.delay, root, .15, .18);
+    strike(ctx, output, now + accent.delay + .068, root * 1.5, .12, .28);
+    return;
+  }
+  if (sound === 'slide' || sound === 'hit') {
+    const hit = sound === 'hit';
+    const source = ctx.createBufferSource(), envelope = ctx.createGain(), filter = ctx.createBiquadFilter();
+    source.buffer = footstepNoise(ctx);
+    source.loop = true;
+    const end = now + (hit ? .22 : .4);
+    filter.type = hit ? 'lowpass' : 'bandpass';
+    filter.frequency.setValueAtTime(hit ? 720 : 1800, now);
+    filter.frequency.exponentialRampToValueAtTime(hit ? 95 : 320, end);
+    envelope.gain.setValueAtTime(.001, now);
+    envelope.gain.linearRampToValueAtTime(hit ? .52 : .13, now+.012);
+    envelope.gain.exponentialRampToValueAtTime(.001,end);
+    source.connect(filter).connect(envelope).connect(output);
+    source.start(now);
+    source.stop(end);
+    if (hit) strike(ctx,output,now,103,.22,.18);
     return;
   }
   if (sound === 'step' || sound === 'land') {
@@ -141,7 +399,7 @@ export function runSound(sound: Sound) {
     low.frequency.value = landing ? 640 : 480 + Math.random() * 180;
     envelope.gain.setValueAtTime(landing ? .42 : .23, now);
     envelope.gain.exponentialRampToValueAtTime(.001, now + (landing ? .11 : .07));
-    source.connect(low).connect(envelope).connect(master);
+    source.connect(low).connect(envelope).connect(output);
     source.start(now);
     return;
   }
@@ -150,7 +408,7 @@ export function runSound(sound: Sound) {
   }[sound];
   const interval = sound === 'pepper' ? .052 : sound === 'jump' ? .034 : .075;
   for (const [i, hz] of notes.entries()) {
-    strike(ctx, master, now + i * interval, hz, sound === 'jump' ? .10 : .16, sound === 'jump' ? .11 : .22);
+    strike(ctx, output, now + i * interval, hz, sound === 'jump' ? .10 : .16, sound === 'jump' ? .11 : .22);
   }
 }
 
@@ -178,20 +436,37 @@ function footstepNoise(ctx: AudioContext) {
   return noise;
 }
 
-export function runHaptic(event: 'start' | 'pepper' | 'finish' | 'lane' | 'jump') {
-  if (document.hidden) return;
+let impactUntil = 0;
+export function runHaptic(event: 'start' | 'pepper' | 'finish' | 'lane' | 'jump' | 'land' | 'hit' | 'catch') {
+  if (document.hidden || inactive) return;
+  const impact = event==='hit' || event==='catch';
+  const now = performance.now();
+  // A collect or a lane change must not interrupt a strong vibration pattern.
+  if (!impact && now<impactUntil && event!=='finish') return;
+  if (event==='finish') impactUntil=0;
+  if (impact) impactUntil=now+(event==='catch' ? 460 : 260);
   const app = window.Telegram?.WebApp;
   try {
     const api = app?.HapticFeedback;
     if (api && app.isVersionAtLeast?.('6.1') !== false) {
-      if (event === 'finish' && api.notificationOccurred) api.notificationOccurred('success');
+      if (impact) {
+        const until = impactUntil;
+        api.impactOccurred('heavy');
+        for (const delay of event==='catch' ? [140,310] : [130]) {
+          window.setTimeout(() => {
+            if (document.hidden || inactive || until!==impactUntil || performance.now()>=until) return;
+            try { api.impactOccurred('heavy'); } catch { /* Bridge disconnected */ }
+          },delay);
+        }
+      }
+      else if (event === 'finish' && api.notificationOccurred) api.notificationOccurred('success');
       else if (event === 'lane' && api.selectionChanged) api.selectionChanged();
-      else api.impactOccurred(event === 'pepper' ? 'heavy' : 'light');
+      else api.impactOccurred(event === 'land' ? 'medium' : 'light');
       return;
     }
   } catch { /* Some WebViews expose the Telegram bridge but reject vibration requests. */ }
   try {
-    const patterns = { pepper: [42, 32, 25], finish: [17, 35, 24], start: 18, jump: 16, lane: 10 };
+    const patterns = { hit: [95,35,105], catch:[100,40,105,65,135], land:35, pepper:12, finish:[17,35,24], start:18, jump:16, lane:10 };
     navigator.vibrate?.(patterns[event]);
   } catch { /* Haptics depend on device settings. */ }
 }

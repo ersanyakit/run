@@ -23,7 +23,6 @@ const turnDuration = 420 * time.Millisecond
 
 func runSpeed(mm, peppers int64) int64 { return min(15500, 9200+min(1800, mm/140)+peppers*300) }
 
-const jumpDuration = 720 * time.Millisecond
 const jumpGrace = 180 * time.Millisecond
 const magnetMM int64 = 3500
 const streetLimitMM int64 = 1 << 52
@@ -32,6 +31,9 @@ var errRun = errors.New("This run is no longer active on this device.")
 var errInput = errors.New("Invalid run update.")
 
 type drop struct {
+	Kind    string `json:"kind,omitempty"`
+	Points  int64  `json:"points,omitempty"`
+	Lift    int    `json:"lift,omitempty"`
 	Number  int64  `json:"number"`
 	At      int64  `json:"at"`
 	Lane    int    `json:"lane"`
@@ -39,8 +41,25 @@ type drop struct {
 	High    bool   `json:"high"`
 }
 type runState struct {
-	Duel            *duelState `json:"duel,omitempty"`
-	Character       string     `json:"character"`
+	SharedKM        int64         `json:"sharedKM,omitempty"`
+	ShareUntilMM    int64         `json:"shareUntilMM,omitempty"`
+	Hunter          string        `json:"hunter,omitempty"`
+	ChaseMM         int64         `json:"chaseMM,omitempty"`
+	CaughtMS        int64         `json:"caughtMS,omitempty"`
+	Score           int64         `json:"score"`
+	Hits            int           `json:"hits"`
+	Combo           int           `json:"combo"`
+	Radius          int           `json:"radius"`
+	SlideDuration   int64         `json:"slideDuration"`
+	SlideMS         int64         `json:"slideMS"`
+	StumbleMS       int64         `json:"stumbleMS"`
+	MagnetMS        int64         `json:"magnetMS"`
+	DoubleMS        int64         `json:"doubleMS"`
+	Daily           DailyProgress `json:"daily"`
+	DailyBonus      int64         `json:"dailyBonus,omitempty"`
+	Obstacles       []obstacle    `json:"obstacles,omitempty"`
+	Duel            *duelState    `json:"duel,omitempty"`
+	Character       string        `json:"character"`
 	room            string
 	ID              string         `json:"id"`
 	Sequence        int64          `json:"sequence"`
@@ -59,6 +78,7 @@ type runState struct {
 	Nearby          []nearbyRunner `json:"nearby,omitempty"`
 }
 type tick struct {
+	Slide       bool        `json:"slide"`
 	Checkpoint  *checkpoint `json:"checkpoint"`
 	ID          string      `json:"id"`
 	Sequence    int64       `json:"sequence"`
@@ -101,13 +121,8 @@ func countCollected(tx *gorm.DB, runID string) (int64, error) {
 }
 
 func (r Run) speed(collected int64, now time.Time) int64 {
-	if r.DuelCode != "" {
-		// Keep a headroom of 2 m/s for precisely timed catches.
-		speed := min(13500, runSpeed(r.MM, collected))
-		if now.Before(r.BoostUntil) {
-			speed += 2000
-		}
-		return speed
+	if r.openStreets() {
+		return r.roadSpeed(now)
 	}
 	return runSpeed(r.MM, collected)
 }
@@ -121,7 +136,11 @@ func snapshot(tx *gorm.DB, r Run, now time.Time, collected int64, claimed []drop
 	if result.Closed || now.Sub(r.TurnedAt) < turnDuration {
 		result.SpeedMM = 0
 	}
-	backwards := r.Reverse && !r.openStreets()
+	if r.openStreets() {
+		r.describeRoad(&result, now)
+		return result, nil
+	}
+	backwards := r.Reverse
 	base := r.PepperLeg * dropsPerLeg
 	low, high := base+max(0, r.RouteMM-96000)/gapMM, base+min(r.LimitMM, r.RouteMM+96000)/gapMM
 	var passed []int64
@@ -147,6 +166,26 @@ func snapshot(tx *gorm.DB, r Run, now time.Time, collected int64, claimed []drop
 }
 func snapshotSince(tx *gorm.DB, r Run, now time.Time, sequence int64) (runState, error) {
 	collected, err := countCollected(tx, r.ID)
+	if r.openStreets() && err == nil {
+		var claims []RunDrop
+		if sequence < r.Sequence {
+			if err := tx.Where("run_id = ? AND claimed AND claimed_sequence > ?", r.ID, sequence).Order("claimed_sequence, number").Find(&claims).Error; err != nil {
+				return runState{}, err
+			}
+		}
+		drops := make([]drop, 0, len(claims))
+		for _, row := range claims {
+			if row.Number < roadIDs {
+				drops = append(drops, dropAt(r, row.Number))
+				continue
+			}
+			slot := row.Number - roadIDs
+			d := generateSection(r.Seed, slot/18).drops[slot%18]
+			d.Points = row.Points
+			drops = append(drops, d)
+		}
+		return snapshot(tx, r, now, collected, drops)
+	}
 	if err != nil {
 		return runState{}, err
 	}
@@ -214,6 +253,15 @@ func (s *service) startRun(id int64, socketID string, course string, limit int64
 		}
 		if matches && r.ClosedAt == nil {
 			// Paused time never earns distance, regardless of how long the app was closed.
+			if r.openStreets() && r.Pickups == 0 {
+				r.Pickups, err = countCollected(tx, r.ID)
+				if err != nil {
+					return err
+				}
+			}
+			if r.Hunter == "" && d == nil && len(r.Seed) > 0 {
+				r.Hunter = nextHunter("", r.Seed[0])
+			}
 			r.LastTick = now
 			r.LimitMM = limit
 			r.SocketID = socketID
@@ -229,8 +277,13 @@ func (s *service) startRun(id int64, socketID string, course string, limit int64
 					return err
 				}
 			}
+			previousHunter := r.Hunter
 			r = Run{ID: randomID(18), PlayerID: id, Seed: randomBytes(32), Lane: 1, LastTick: now, StartedAt: now, SocketID: socketID, CourseKey: course, LimitMM: limit, ClientKey: clientKey}
 			r.Character = character
+			r.Hunter = previousHunter
+			if d == nil {
+				r.Hunter = nextHunter(previousHunter, r.Seed[0])
+			}
 			if d != nil {
 				r.DuelCode = room
 				r.Seed = d.Seed
@@ -260,6 +313,7 @@ func (s *service) startRun(id int64, socketID string, course string, limit int64
 		}
 		state, err = snapshotSince(tx, r, now, sequence)
 		state.setDuel(duel)
+		state.Daily = player.Daily
 		return err
 	})
 	return state, err
@@ -308,13 +362,17 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 		if r.ClosedAt != nil {
 			return errRun
 		}
-		collected, err := countCollected(tx, r.ID)
-		if err != nil {
-			return err
+		collected := r.Pickups
+		if !r.openStreets() {
+			collected, err = countCollected(tx, r.ID)
+			if err != nil {
+				return err
+			}
 		}
 		elapsed := now.Sub(r.LastTick)
 		if elapsed < 60*time.Millisecond && !input.Finish {
 			state, err = snapshot(tx, r, now, collected, nil)
+			state.Daily = player.Daily
 			if d != nil {
 				state.setDuel(d.update(&r, now, false))
 			}
@@ -334,7 +392,7 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 			if d.Start.IsZero() || now.Before(d.Start) || d.Cancelled || d.Winner != 0 {
 				motionStart = now
 				input.Lane = r.Lane
-				input.Jump = false
+				input.Jump, input.Slide = false, false
 			} else if motionStart.Before(d.Start) {
 				motionStart = d.Start
 			}
@@ -348,79 +406,25 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 			}
 			r.MM += abs64(r.RouteMM - from)
 		}
-		lane := r.Lane
-		if backwards {
-			lane = 2 - lane
-		}
-		low, high := min(from, r.RouteMM), max(from, r.RouteMM)
-		jumpingNow := input.Jump && now.Sub(r.JumpedAt) >= jumpDuration && !input.Finish
-		if jumpingNow {
-			// A jump may arrive one network update after the visible contact.
-			var late []int64
-			if err := tx.Model(&RunDrop{}).Where("run_id = ? AND eligible = false AND crossed_at >= ?", r.ID, now.Add(-jumpGrace)).
-				Pluck("number", &late).Error; err != nil {
+		var claimed []drop
+		var bonus int64
+		if r.openStreets() {
+			claimed = r.playRoad(input, from, speed, motionStart, now)
+			if err := creditRoad(tx, &r, claimed, input.Sequence); err != nil {
 				return err
 			}
-			if len(late) > 0 {
-				if err := tx.Model(&RunDrop{}).Where("run_id = ? AND number IN ?", r.ID, late).Update("eligible", true).Error; err != nil {
-					return err
-				}
-				if input.AutoCollect {
-					input.Claim = append(input.Claim, late...)
-				}
+			bonus = player.Daily.advance(now, r.MM-oldMM, int64(len(claimed)))
+			r.Points += bonus
+			if input.Turn && now.Sub(r.TurnedAt) >= turnDuration && r.RouteMM > 0 && !input.Finish {
+				r.Reverse = !r.Reverse
+				r.Lane = 2 - r.Lane
+				r.TurnedAt = now
 			}
-		}
-		for n := low / gapMM; n <= high/gapMM; n++ {
-			d := dropAt(r, r.PepperLeg*dropsPerLeg+n)
-			if (!backwards && (d.At <= from || d.At > r.RouteMM)) ||
-				(backwards && (d.At >= from || d.At < r.RouteMM)) {
-				continue
-			}
-			crossed := motionStart.Add(time.Duration(abs64(from-d.At) * int64(time.Second) / speed))
-			eligible := r.openStreets() || inReach(d, lane, crossed, r.JumpedAt, speed, jumpingNow, now)
-			if r.DuelCode != "" && ((!d.High && lane == d.Lane) || (d.High && inReach(d, lane, crossed, r.JumpedAt, speed, jumpingNow, now))) {
-				r.BoostUntil = now.Add(800 * time.Millisecond)
-			}
-			record := RunDrop{RunID: r.ID, Number: d.Number, Eligible: eligible, CrossedAt: crossed}
-			insert := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record)
-			if insert.Error != nil {
-				return insert.Error
-			}
-			if eligible && input.AutoCollect && insert.RowsAffected > 0 {
-				input.Claim = append(input.Claim, d.Number)
-			}
-		}
-		endpoint := !r.openStreets() && from != r.RouteMM && (r.Reverse && r.RouteMM == 0 || !r.Reverse && r.RouteMM == r.LimitMM)
-		// Only the opposite endpoint begins a new leg. Manual U-turns keep the same drops.
-		if endpoint && r.Reverse == (r.PepperLeg%2 == 1) {
-			r.PepperLeg++
-		}
-		if endpoint || (input.Turn && now.Sub(r.TurnedAt) >= turnDuration && (r.RouteMM > 0 && r.RouteMM < r.LimitMM)) {
-			r.Reverse = !r.Reverse
-			r.Lane = 2 - r.Lane
-			r.TurnedAt = now
-		} else if abs(r.Lane-input.Lane) == 1 && now.Sub(r.LaneChangedAt) >= 120*time.Millisecond {
-			r.Lane = input.Lane
-			r.LaneChangedAt = now
-		}
-		claimed := []drop{}
-		for _, n := range input.Claim {
-			update := tx.Model(&RunDrop{}).Where("run_id = ? AND number = ? AND claimed = false AND eligible = true", r.ID, n).
-				Updates(map[string]any{"claimed": true, "claimed_sequence": input.Sequence})
-			if update.Error != nil {
-				return update.Error
-			}
-			if update.RowsAffected == 0 {
-				continue
-			}
-			d := dropAt(r, n)
-			if err := addHolding(tx, id, d.Variety, 1); err != nil {
+		} else {
+			claimed, err = legacyContacts(tx, &r, id, input, from, speed, motionStart, now, backwards)
+			if err != nil {
 				return err
 			}
-			claimed = append(claimed, d)
-		}
-		if jumpingNow {
-			r.JumpedAt = now
 		}
 		r.Sequence, r.LastTick = input.Sequence, now
 		var duel *duelState
@@ -439,6 +443,12 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 			"earned": gorm.Expr("earned + ?", len(claimed)), "best_mm": max(player.BestMM, r.MM),
 			"total_mm": gorm.Expr("total_mm + ?", r.MM-oldMM),
 		}
+		if r.openStreets() {
+			updates["best_score"] = max(player.BestScore, r.MM/1000+r.Points)
+			updates["daily_day"] = player.Daily.Day
+			updates["daily_distance"] = player.Daily.Distance
+			updates["daily_peppers"] = player.Daily.Peppers
+		}
 		if d == nil && r.openStreets() && input.Checkpoint.valid() {
 			data, err := json.Marshal(checkpoint{Lng: input.Checkpoint.Lng, Lat: input.Checkpoint.Lat, Heading: input.Checkpoint.Heading})
 			if err != nil {
@@ -451,10 +461,87 @@ func (s *service) tickRun(id int64, socketID string, input tick) (runState, erro
 		}
 		state, err = snapshot(tx, r, now, collected+int64(len(claimed)), claimed)
 		state.setDuel(duel)
+		state.Daily = player.Daily
+		state.DailyBonus = bonus
 		return err
 	})
 	return state, err
 }
+func legacyContacts(tx *gorm.DB, r *Run, id int64, input tick, from, speed int64, motionStart, now time.Time, backwards bool) ([]drop, error) {
+	lane := r.Lane
+	if backwards {
+		lane = 2 - lane
+	}
+	low, high := min(from, r.RouteMM), max(from, r.RouteMM)
+	jumpingNow := input.Jump && now.Sub(r.JumpedAt) >= jumpDuration && !input.Finish
+	if jumpingNow {
+		// A jump may arrive one network update after the visible contact.
+		var late []int64
+		if err := tx.Model(&RunDrop{}).Where("run_id = ? AND eligible = false AND crossed_at >= ?", r.ID, now.Add(-jumpGrace)).
+			Pluck("number", &late).Error; err != nil {
+			return nil, err
+		}
+		if len(late) > 0 {
+			if err := tx.Model(&RunDrop{}).Where("run_id = ? AND number IN ?", r.ID, late).Update("eligible", true).Error; err != nil {
+				return nil, err
+			}
+			if input.AutoCollect {
+				input.Claim = append(input.Claim, late...)
+			}
+		}
+	}
+	for n := low / gapMM; n <= high/gapMM; n++ {
+		d := dropAt(*r, r.PepperLeg*dropsPerLeg+n)
+		if (!backwards && (d.At <= from || d.At > r.RouteMM)) ||
+			(backwards && (d.At >= from || d.At < r.RouteMM)) {
+			continue
+		}
+		crossed := motionStart.Add(time.Duration(abs64(from-d.At) * int64(time.Second) / speed))
+		eligible := inReach(d, lane, crossed, r.JumpedAt, speed, jumpingNow, now)
+		record := RunDrop{RunID: r.ID, Number: d.Number, Eligible: eligible, CrossedAt: crossed}
+		insert := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record)
+		if insert.Error != nil {
+			return nil, insert.Error
+		}
+		if eligible && input.AutoCollect && insert.RowsAffected > 0 {
+			input.Claim = append(input.Claim, d.Number)
+		}
+	}
+	endpoint := from != r.RouteMM && (r.Reverse && r.RouteMM == 0 || !r.Reverse && r.RouteMM == r.LimitMM)
+	// Only the opposite endpoint begins a new leg. Manual U-turns keep the same drops.
+	if endpoint && r.Reverse == (r.PepperLeg%2 == 1) {
+		r.PepperLeg++
+	}
+	if endpoint || (input.Turn && now.Sub(r.TurnedAt) >= turnDuration && (r.RouteMM > 0 && r.RouteMM < r.LimitMM)) {
+		r.Reverse = !r.Reverse
+		r.Lane = 2 - r.Lane
+		r.TurnedAt = now
+	} else if abs(r.Lane-input.Lane) == 1 && now.Sub(r.LaneChangedAt) >= 120*time.Millisecond {
+		r.Lane = input.Lane
+		r.LaneChangedAt = now
+	}
+	claimed := []drop{}
+	for _, n := range input.Claim {
+		update := tx.Model(&RunDrop{}).Where("run_id = ? AND number = ? AND claimed = false AND eligible = true", r.ID, n).
+			Updates(map[string]any{"claimed": true, "claimed_sequence": input.Sequence})
+		if update.Error != nil {
+			return nil, update.Error
+		}
+		if update.RowsAffected == 0 {
+			continue
+		}
+		d := dropAt(*r, n)
+		if err := addHolding(tx, id, d.Variety, 1); err != nil {
+			return nil, err
+		}
+		claimed = append(claimed, d)
+	}
+	if jumpingNow {
+		r.JumpedAt = now
+	}
+	return claimed, nil
+}
+
 func abs64(i int64) int64 {
 	if i < 0 {
 		return -i

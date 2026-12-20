@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { newSceneCycle, sceneAt } from './scenes';
+import { foliage } from './forestMeshes';
+
+test('scene boundaries, resume, loop and duel isolation', () => {
+  const cycle = ['forest','desert','inferno','heaven','snow'];
+  for (const [index,name] of cycle.entries()) {
+    const mm = index*2500000;
+    assert.equal(sceneAt(mm),name);
+    assert.equal(sceneAt(mm+2499999),name);
+    assert.equal(sceneAt(mm+cycle.length*2500000),name);
+    assert.equal(sceneAt(mm,true),'forest');
+    for(const kind of ['kapok','palm','banana','flower','fern'] as const) {
+      const mesh=foliage(kind,sceneAt(mm));
+      assert.ok(mesh.length>0 && mesh.length%27===0 && mesh.every(Number.isFinite));
+    }
+  }
+});
+
+test('solo entries rotate across reloads and skip the scene last played', () => {
+  const starts = Array.from({length:5}, () => newSceneCycle('first-player').opening);
+  assert.equal(new Set(starts).size,5);
+  for(let i=0;i<30;i++) {
+    const cycle = newSceneCycle('second-player');
+    const after = sceneAt(2500000,false,cycle.opening);
+    assert.equal(sceneAt(2499999,false,cycle.opening),cycle.opening);
+    assert.equal(sceneAt(2500000,true,cycle.opening),'forest');
+    assert.notEqual(after,cycle.opening);
+    cycle.remember(after);
+    const next = newSceneCycle('second-player');
+    assert.notEqual(next.opening,cycle.opening);
+    assert.notEqual(next.opening,after);
+  }
+});

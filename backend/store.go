@@ -15,18 +15,20 @@ import (
 var varieties = []string{"kapia", "long-green", "charleston", "bell", "paste", "hot", "sweet", "jalapeno", "habanero", "chili", "hungarian", "purple"}
 
 type Player struct {
-	Character  string      `gorm:"size:12"`
-	Checkpoint *checkpoint `gorm:"serializer:json;type:jsonb"`
-	ID         int64       `gorm:"primaryKey;autoIncrement:false"`
-	Name       string      `gorm:"size:160"`
-	Photo      string      `gorm:"size:2048"`
-	InviteCode string      `gorm:"size:32;uniqueIndex;not null"`
-	ReferrerID *int64      `gorm:"index"`
-	RunID      string      `gorm:"size:32"`
-	BestMM     int64       `gorm:"index"`
-	TotalMM    int64
-	Earned     int64 `gorm:"index"`
-	GPSBestMM  int64 `gorm:"index"`
+	Daily      DailyProgress `gorm:"embedded;embeddedPrefix:daily_"`
+	BestScore  int64         `gorm:"index;default:0"`
+	Character  string        `gorm:"size:12"`
+	Checkpoint *checkpoint   `gorm:"serializer:json;type:jsonb"`
+	ID         int64         `gorm:"primaryKey;autoIncrement:false"`
+	Name       string        `gorm:"size:160"`
+	Photo      string        `gorm:"size:2048"`
+	InviteCode string        `gorm:"size:32;uniqueIndex;not null"`
+	ReferrerID *int64        `gorm:"index"`
+	RunID      string        `gorm:"size:32"`
+	BestMM     int64         `gorm:"index"`
+	TotalMM    int64         `gorm:"index"`
+	Earned     int64         `gorm:"index"`
+	GPSBestMM  int64         `gorm:"index"`
 	GPSTotalMM int64
 	CreatedAt  time.Time
 }
@@ -42,6 +44,7 @@ type Holding struct {
 	Count    int64  `gorm:"not null;check:count >= 0"`
 }
 type Run struct {
+	RoadProgress  `gorm:"embedded"`
 	DuelCode      string `gorm:"size:16"`
 	Character     string `gorm:"size:12"`
 	BoostUntil    time.Time
@@ -73,6 +76,7 @@ type Run struct {
 	ClosedAt      *time.Time
 }
 type RunDrop struct {
+	Points          int64
 	RunID           string `gorm:"primaryKey;size:32"`
 	Number          int64  `gorm:"primaryKey;autoIncrement:false"`
 	Variety         string `gorm:"size:24"`

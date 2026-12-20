@@ -1,24 +1,34 @@
+import { names } from './characters';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Swords, ExternalLink, CircleUserRound, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Swords, ExternalLink, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone } from 'lucide-react';
 import valley from '../assets/images/landing/pepper-valley.avif';
 import { getFruitBadge } from '../game/cropArt';
 import { PepperVariety, PEPPERS } from '../game/peppers';
 import { featureFlags } from '../featureFlags';
 import { CharacterPicker } from './CharacterPicker';
-import { DuelHUD, DuelLobby, DuelResult, Stats } from './Duel';
+import { DuelHUD, DuelLobby, DuelResult } from './Duel';
 import { bridgeCourse, type Room } from './bridges';
 import { call, type Character, type RunState, savedToken, saveToken, telegramApp, type Drop, type Player, type Profile } from './api';
 import { defaultCourse, locateNeighborhood, neighborhoodCourse, type Course } from './course';
+import { formatDistance, hudCount, hudDistance, totalDistance } from './distance';
+import { Avatar, OnlinePlayers } from './OnlinePlayers';
+import { ShareScore } from './ShareScore';
+import { telegramShareURL } from './shareMentions';
+import { RunFeedback } from './RunFeedback';
+import { RunnerBadge } from './RunnerBadge';
 import { RunTrack } from './RunTrack';
+import { newSceneCycle } from './scenes';
 import { RunJoystick } from './RunJoystick';
 import { RunSteering } from './runnerPath';
-import { playRunSound, runHaptic, runSound, setRunMusic, setRunSound, unlockRunSound } from './sound';
+import { bindRunAudio, playRunSound, runHaptic, setRunMusic, setRunSound, unlockRunSound } from './sound';
 import { useRunner } from './useRunner';
 import './runner.css';
+import './hud.css';
 
 type Screen = 'duel' | 'result' | 'home' | 'run' | 'peppers' | 'rank' | 'invite' | 'credits';
-const formatDistance = (mm: number) => new Intl.NumberFormat('en', {maximumFractionDigits:0}).format(mm / 1000) + ' m';
 const pepperKinds = Object.values(PepperVariety);
+const orientationSensor = () => window.DeviceOrientationEvent as
+  (typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> }) | undefined;
 
 function fullscreen() {
   const app = window.Telegram?.WebApp;
@@ -53,16 +63,6 @@ function PepperStories({ peppers, selected, onSelect }: {
   </ul>;
 }
 
-function Avatar({ player }: { player: Player }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [player.photo]);
-  return <span className="telegram-profile-photo">
-    {player.photo && !failed
-      ? <img src={player.photo} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
-      : <CircleUserRound aria-hidden="true" />}
-  </span>;
-}
-
 export default function TelegramRunner() {
   const [token, setToken] = useState('');
   const [profile, setProfile] = useState<Profile>();
@@ -84,21 +84,27 @@ export default function TelegramRunner() {
     try { localStorage.setItem('runner-' + profile?.player.id, value); } catch { /* Optional storage */ }
   }} />;
   const [course, setCourse] = useState<Course>();
+  const [cycle,setCycle] = useState<ReturnType<typeof newSceneCycle>>();
   const [trackReady, setTrackReady] = useState(false);
   const [courseNote, setCourseNote] = useState('');
   const startEpoch = useRef(0);
   const pickupOrigin = useRef<((drop: Drop) => { x: number; y: number } | undefined) | undefined>(undefined);
   const bag = useRef<HTMLDivElement>(null);
   const effects = useRef<HTMLDivElement>(null);
+  const [byScore, setByScore] = useState(false);
   const [board, setBoard] = useState<Player[]>([]);
   const [boardStatus, setBoardStatus] = useState('');
+  const rankByScore = (next: boolean) => {
+    if (next === byScore) return;
+    setBoard([]);
+    setByScore(next);
+  };
   const [reward, setReward] = useState<Drop>();
   const [variety, setVariety] = useState<PepperVariety>();
   const [packetLink, setPacketLink] = useState('');
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [muted, setMuted] = useState(false);
-  const browserTilt = useRef(false);
   const tiltRequest = useRef(0);
   const [tiltControls, setTiltControls] = useState(false);
   const [controlsNote, setControlsNote] = useState('');
@@ -133,7 +139,7 @@ export default function TelegramRunner() {
       if (data.character) setCharacter(data.character);
       try {
         const chosen = data.character || localStorage.getItem('runner-' + data.player.id);
-        if (chosen === 'sheikh' || chosen === 'athlete') setCharacter(chosen);
+        if (chosen && Object.hasOwn(names, chosen)) setCharacter(chosen as Character);
         if (!start) code = localStorage.getItem('duel-' + data.player.id) || '';
       } catch { /* Optional storage */ }
       if (code) { setInvite(code); setScreen('duel'); }
@@ -168,19 +174,25 @@ export default function TelegramRunner() {
     setReward(drop);
     runHaptic('pepper');
     playRunSound('pickup');
-    const target = bag.current;
+    const target = bag.current?.querySelector('.run-medal');
     const layer = effects.current;
     if (!target || !layer) return;
+    const source = pickupOrigin.current?.(drop);
     const announce = () => {
       const count = document.createElement('span');
       count.className = 'telegram-claim-count';
-      count.textContent = '+1';
+      count.textContent = '+' + (drop.points ?? 1);
+      const origin = source;
+      if (origin) {
+        count.style.left = Math.max(32, Math.min(innerWidth-32, origin.x + (origin.x < innerWidth/2 ? 70 : -70)))+'px';
+        count.style.top = (origin.y - 40)+'px';
+      }
       count.addEventListener('animationend', () => count.remove(), { once: true });
-      target.append(count);
+      layer.append(count);
     };
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate) { announce(); return; }
+    announce();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate) return;
     const rect = target.getBoundingClientRect();
-    const source = pickupOrigin.current?.(drop);
     const x = Math.max(22, Math.min(innerWidth - 22, source?.x ?? innerWidth * .5));
     const y = Math.max(100, Math.min(innerHeight - 105, source?.y ?? innerHeight * .60));
     const endX = rect.left + rect.width * .5 - x;
@@ -196,7 +208,7 @@ export default function TelegramRunner() {
       burst.append(spark);
     }
     const fruit = document.createElement('span');
-    fruit.className = 'telegram-claim-flight telegram-pepper-bubble';
+    fruit.className = 'telegram-claim-flight';
     fruit.style.setProperty('--pepper-glow', PEPPERS[drop.variety].highlight);
     fruit.style.left = x + 'px';
     fruit.style.top = y + 'px';
@@ -207,14 +219,13 @@ export default function TelegramRunner() {
     layer.append(burst, fruit);
     const fly = fruit.animate([
       { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
-      { transform: `translate(-50%,-50%) translate(${endX * .16 + 24}px,${endY * .22 - 38}px) rotate(20deg) scale(1.32)`, opacity: 1, offset: .36 },
+      { transform: `translate(-50%,-50%) translate(${endX * .24 + (x < innerWidth/2 ? -50 : 50)}px,${endY * .28 - 24}px) rotate(20deg) scale(1.07)`, opacity: .9, offset: .31 },
       { transform: `translate(-50%,-50%) translate(${endX}px,${endY}px) rotate(-14deg) scale(.38)`, opacity: .2 },
-    ], { duration: 500, easing: 'cubic-bezier(.3,.55,.3,1)', fill: 'both' });
+    ], { duration: 375, easing: 'cubic-bezier(.15,.5,.4,1)', fill: 'both' });
     void fly.finished.then(() => {
       fruit.remove();
       burst.remove();
       target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)', offset: .42 }, { transform: 'scale(1)' }], 260);
-      announce();
     }, () => { fruit.remove(); burst.remove(); });
   }, final => {
     const epoch = startEpoch.current;
@@ -224,7 +235,7 @@ export default function TelegramRunner() {
       if (epoch !== startEpoch.current) return;
       tiltRequest.current++;
       runHaptic('finish');
-      runSound('finish');
+      playRunSound('finish');
       setStopping(false);
       setTiltControls(false);
       setCourse(undefined);
@@ -236,6 +247,7 @@ export default function TelegramRunner() {
       reloadProfile();
     });
   });
+  useEffect(() => token ? bindRunAudio() : undefined, [token]);
   const runID = runner.state?.id;
   const racing = !runner.state?.duel || runner.state.duel.phase === 'racing';
   const playMusic = racing && screen === 'run' && !!runID && !stopping && !runner.ended;
@@ -246,74 +258,80 @@ export default function TelegramRunner() {
   useEffect(() => {
     if (!racing || screen !== 'run' || !runID || soundedRun.current === runID) return;
     soundedRun.current = runID;
-    runSound('start');
+    playRunSound('start');
     runHaptic('start');
   }, [runID, screen, racing]);
-  const { turn, steer, jump, turnBack } = runner;
+  const { turn, steer, jump, slide, turnBack } = runner;
   useEffect(() => {
     if (screen !== 'run') return;
-    const recoverAudio = () => { void unlockRunSound(); };
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
       const key = event.key.toLowerCase();
-      if (!['arrowleft','arrowright','arrowup','arrowdown','a','d','w','s',' '].includes(key)) return;
+      if (!['arrowleft','arrowright','arrowup','arrowdown','a','d','w','s','u',' '].includes(key)) return;
       const target = event.target;
       if (target instanceof HTMLElement &&
-          (target.closest('input,textarea,select,[contenteditable=true]') || (key === ' ' && target.closest('button')))) return;
+          (target.closest('dialog,input,textarea,select,[contenteditable=true]') || (key === ' ' && target.closest('button')))) return;
       event.preventDefault();
       if (event.repeat) return;
-      recoverAudio();
       if (['a', 'arrowleft', 'd', 'arrowright'].includes(key)) {
         const side = key === 'a' || key === 'arrowleft' ? -1 : 1;
         steering.request(side);
         turn(side);
       }
-      else if (key === 's' || key === 'arrowdown') turnBack();
+      else if (key === 's' || key === 'arrowdown') slide();
+      else if (key === 'u') turnBack();
       else jump();
     };
     const telegram = window.Telegram?.WebApp;
     telegram?.disableVerticalSwipes?.();
     window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerup', recoverAudio, true);
-    window.addEventListener('touchend', recoverAudio, true);
-    window.addEventListener('focus', recoverAudio);
-    document.addEventListener('visibilitychange', recoverAudio);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerup', recoverAudio, true);
-      window.removeEventListener('touchend', recoverAudio, true);
-      window.removeEventListener('focus', recoverAudio);
-      document.removeEventListener('visibilitychange', recoverAudio);
       telegram?.enableVerticalSwipes?.();
     };
-  }, [screen, turn, jump, turnBack, steering]);
+  }, [screen, turn, jump, slide, turnBack, steering]);
 
-  const enableTilt = async () => {
+  const enableTilt = async (automatic=false) => {
     const request = ++tiltRequest.current;
-    if (tiltControls) { setTiltControls(false); setControlsNote(''); return; }
-    const sensor = window.DeviceOrientationEvent as typeof DeviceOrientationEvent & { requestPermission?: () => Promise<string> };
+    if (tiltControls && !automatic) { setTiltControls(false); setControlsNote(''); return; }
+    const sensor = orientationSensor();
     const telegram = window.Telegram?.WebApp;
-    const native = !browserTilt.current && telegram?.isVersionAtLeast?.('8.0') && telegram.DeviceOrientation && telegram.onEvent && telegram.offEvent;
+    const native = telegram?.isVersionAtLeast?.('8.0') && telegram.DeviceOrientation && telegram.onEvent && telegram.offEvent;
+    if (automatic && !native && !navigator.maxTouchPoints && !matchMedia('(pointer: coarse)').matches && !sensor?.requestPermission) return;
     try {
       const allowed = native || (sensor && (!sensor.requestPermission || await sensor.requestPermission() === 'granted'));
       if (request !== tiltRequest.current) return;
       if (!allowed) {
+        setTiltControls(false);
         setControlsNote('Tilt is unavailable. Swipe or use A / D.');
         return;
       }
       setTiltControls(true);
       setControlsNote('Hold your phone level to calibrate tilt.');
-    } catch { if (request === tiltRequest.current) setControlsNote('Tilt is unavailable. Swipe or use A / D.'); }
+    } catch {
+      if (request !== tiltRequest.current) return;
+      setTiltControls(false);
+      setControlsNote('Tap the phone button to allow tilt, or swipe.');
+    }
   };
+  useEffect(() => {
+    if (!controlsNote) return;
+    const hide=window.setTimeout(()=>setControlsNote(''),3200);
+    return ()=>window.clearTimeout(hide);
+  },[controlsNote]);
   useEffect(() => {
     if (screen !== 'run' || !course || !tiltControls) return;
     let neutral: number | undefined;
     let lastAngle: number | undefined;
     let zone = 0;
-    let seen = false;
+    let source: 'browser' | 'telegram' | undefined;
     let active = true;
-    const acceptOrientation = (beta: number | null, gamma: number | null) => {
+    const acceptOrientation = (from: 'browser' | 'telegram', beta: number | null, gamma: number | null) => {
       if (!active || document.hidden || beta === null || gamma === null || !Number.isFinite(beta) || !Number.isFinite(gamma)) return;
+      // The browser and Telegram can both publish the same motion. Take the
+      // first valid stream until the app returns to the foreground.
+      if (source && from!==source) return;
+      source=from;
       const angle = ((window.screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
       const roll = angle === 90 ? beta : angle === 270 ? -beta : angle === 180 ? -gamma : gamma;
       if (angle !== lastAngle) {
@@ -324,7 +342,6 @@ export default function TelegramRunner() {
       }
       if (neutral === undefined) {
         neutral = roll;
-        seen = true;
         setControlsNote('Tilt left or right · Level to center');
         return;
       }
@@ -338,41 +355,65 @@ export default function TelegramRunner() {
         zone = next;
       }
     };
-    const orientation = (event: DeviceOrientationEvent) => acceptOrientation(event.beta, event.gamma);
+    const orientation = (event: DeviceOrientationEvent) => acceptOrientation('browser',event.beta, event.gamma);
     const telegram = window.Telegram?.WebApp;
-    const native = !browserTilt.current && telegram?.isVersionAtLeast?.('8.0') ? telegram.DeviceOrientation : undefined;
-    let fallback = false;
+    const native = telegram?.isVersionAtLeast?.('8.0') ? telegram.DeviceOrientation : undefined;
     const orientationChanged = () => {
-      if (!fallback && native?.isStarted && Number.isFinite(native.beta) && Number.isFinite(native.gamma)) {
-        acceptOrientation(native.beta * 180 / Math.PI, native.gamma * 180 / Math.PI);
+      if (native?.isStarted && Number.isFinite(native.beta) && Number.isFinite(native.gamma)) {
+        acceptOrientation('telegram',native.beta * 180 / Math.PI, native.gamma * 180 / Math.PI);
       }
     };
-    const useBrowser = () => {
-      if (!active || seen || fallback) return;
-      fallback = true;
-      browserTilt.current = true;
-      window.addEventListener('deviceorientation', orientation);
+    // On iOS a WebView fallback may need a fresh gesture if Telegram
+    // advertised the sensor but never supplied a reading.
+    let asked = false;
+    const requestFallback = async (event: PointerEvent) => {
+      const sensor = orientationSensor();
+      if (source || asked || !sensor?.requestPermission || !(event.target instanceof Element) ||
+          !event.target.closest('.telegram-track')) return;
+      asked = true;
+      const granted = await sensor.requestPermission().catch(() => 'denied');
+      if (active && !source && granted!=='granted') setControlsNote('Motion access unavailable. Swipe to steer.');
     };
-    if (native && telegram?.onEvent && telegram.offEvent) {
-      telegram.onEvent('deviceOrientationChanged', orientationChanged);
+    const useBrowser = () => {
+      if (!active || source) return;
+      window.addEventListener('deviceorientation', orientation);
+      if (native && orientationSensor()?.requestPermission && !asked) {
+        window.addEventListener('pointerup',requestFallback);
+      }
+    };
+    const startNative = () => {
+      if (!native || !active || !telegram?.onEvent || !telegram.offEvent || native.isStarted) return;
       try {
         native.start({ refresh_rate: 50, need_absolute: false }, started => {
           if (!active) { if (started) native.stop(); return; }
           if (!started) useBrowser();
         });
       } catch { useBrowser(); }
-    } else useBrowser();
-    const retry = window.setTimeout(useBrowser, 1800);
-    const timeout = window.setTimeout(() => {
-      if (!seen) {
-        setTiltControls(false);
-        setControlsNote('Tap the phone button to enable tilt, or swipe.');
-      }
-    }, 4500);
+    };
+    if (native) telegram?.onEvent?.('deviceOrientationChanged', orientationChanged);
+    let retry: number | undefined;
+    const recalibrate = () => {
+      if (document.hidden) return;
+      neutral=undefined;
+      lastAngle=undefined;
+      source=undefined;
+      window.clearTimeout(retry);
+      if (native && telegram?.onEvent && telegram.offEvent) {
+        startNative();
+        retry=window.setTimeout(useBrowser,1800);
+      } else useBrowser();
+    };
+    document.addEventListener('visibilitychange',recalibrate);
+    window.addEventListener('pageshow',recalibrate);
+    telegram?.onEvent?.('activated',recalibrate);
+    recalibrate();
     return () => {
       active = false;
       window.clearTimeout(retry);
-      window.clearTimeout(timeout);
+      document.removeEventListener('visibilitychange',recalibrate);
+      window.removeEventListener('pageshow',recalibrate);
+      window.removeEventListener('pointerup',requestFallback);
+      telegram?.offEvent?.('activated',recalibrate);
       telegram?.offEvent?.('deviceOrientationChanged', orientationChanged);
       if (native?.isStarted) native.stop();
       window.removeEventListener('deviceorientation',orientation);
@@ -381,17 +422,18 @@ export default function TelegramRunner() {
   useEffect(() => {
     if (screen !== 'rank' || !token) return;
     let current = true;
+    setBoard([]);
     setBoardStatus('Loading the leaderboard…');
-    void call<{ players: Player[] }>('leaderboard', token).then(result => {
+    void call<{ players: Player[] }>(byScore ? 'leaderboard?by=score' : 'leaderboard', token).then(result => {
       if (!current) return;
       setBoard(result.players);
       setBoardStatus(result.players.length ? '' : 'No runners on the leaderboard yet.');
     }).catch(() => { if (current) setBoardStatus('Unable to load the leaderboard.'); });
     return () => { current = false; };
-  }, [screen, token]);
+  }, [screen, token, byScore]);
 
   const share = async (link: string, text: string) => {
-    const url = 'https://t.me/share/url?' + new URLSearchParams({ url: link, text }).toString();
+    const url = telegramShareURL(link,text);
     const telegram = await telegramApp();
     if (telegram?.openTelegramLink) telegram.openTelegramLink(url);
     else window.open(url, '_blank', 'noopener,noreferrer');
@@ -444,23 +486,28 @@ export default function TelegramRunner() {
     setStopping(true);
     runner.stop();
   };
+  const startSolo = (route: Course) => {
+    setCycle(newSceneCycle(profile!.player.id));
+    setCourse(route);
+  };
   const useDefaultCourse = () => {
     startEpoch.current++;
     setCourseNote('Running in Kadıköy. Allow location access to run near you next time.');
-    setCourse(defaultCourse);
+    startSolo(defaultCourse);
   };
   const startRun = async (duel?: Room) => {
     setRoom(duel);
     setResult(undefined);
     void unlockRunSound(true);
-    browserTilt.current = false;
+    setControlsNote('');
+    // iOS needs the original tap, before fullscreen or any geolocation await.
+    void enableTilt(true);
     fullscreen();
     const epoch = ++startEpoch.current;
     setTrackReady(false);
     setReward(undefined);
     setStopping(false);
     setCourse(undefined);
-    setControlsNote('');
     setCourseNote('Finding streets near you…');
     open('run');
     if (duel) {
@@ -482,7 +529,7 @@ export default function TelegramRunner() {
     if (wait !== undefined) window.clearTimeout(wait);
     if (startEpoch.current !== epoch) return;
     if (nearby) {
-      setCourse(nearby);
+      startSolo(nearby);
       setCourseNote('');
     } else if (saved) {
       setCourseNote('Could not load your saved street. Try again or choose Kadıköy.');
@@ -500,7 +547,7 @@ export default function TelegramRunner() {
 
   return <main className="telegram-shell" data-screen={screen} style={{ '--runner-backdrop': `url("${valley}")` } as React.CSSProperties}>
     <div className="telegram-content">
-      {runner.online !== undefined && <span className="runner-online">{runner.online.toLocaleString('en')} online</span>}
+      {runner.online && <OnlinePlayers token={token} online={runner.online} running={screen === 'run'} />}
       <header className="telegram-header">
         <div className="telegram-brand"><Footprints size={19} /> <span>Chili<em>Run</em></span></div>
         {screen !== 'duel' && screen !== 'result' && <button type="button" className="telegram-credits-toggle" onClick={() => {
@@ -548,12 +595,11 @@ export default function TelegramRunner() {
           <p className="telegram-kicker">ChiliRun</p>
           <h1>Your streets.<br /><em>Your run.</em></h1>
           <p className="telegram-welcome">Run your neighborhood. Collect peppers along the way.</p>
-          <div className="runner-profile">{picker}
-            {profile.stats && <Stats stats={profile.stats} name="You" />}
-          </div>
+          <div className="runner-profile">{picker}</div>
           <div className="telegram-stats">
-            <span>Best distance <strong>{formatDistance(profile.player.bestMM)}</strong></span>
-            <span>Peppers in my bag <strong>{total}</strong></span>
+            <div><RunnerBadge kind="distance" />Best run<strong title={formatDistance(profile.player.bestMM)}>{hudDistance(profile.player.bestMM)}</strong></div>
+            <div><RunnerBadge kind="peppers" />Peppers<strong title={total.toLocaleString('en')}>{hudCount(total)}</strong></div>
+            <div><RunnerBadge kind="score" />XP<strong title={(profile.stats?.xp ?? 0).toLocaleString('en')}>{hudCount(profile.stats?.xp ?? 0)}</strong></div>
           </div>
           <button className="telegram-primary" onTouchEnd={() => { void unlockRunSound(true); }} onClick={() => void startRun()}>
             <Play size={19} fill="currentColor" /> {profile.checkpoint ? 'Continue run' : 'Start run'}
@@ -570,23 +616,32 @@ export default function TelegramRunner() {
             {screen === 'home' && <button type="button" onClick={() => { open('peppers'); reloadProfile(); }}>View all <ArrowRight size={15} /></button>}
           </header>
           <PepperStories peppers={profile.peppers} />
+          {screen === 'home' && profile.daily && <div className="runner-daily">
+            <h2>Daily goals</h2>
+            <span>{Math.min(30, profile.daily.peppers)} / 30 peppers <b>{profile.daily.peppers >= 30 ? '✓' : '+250 pts'}</b></span>
+            <span>{Math.min(1000, Math.floor(profile.daily.mm / 1000))} / 1,000 m <b>{profile.daily.mm >= 1000000 ? '✓' : '+500 pts'}</b></span>
+          </div>}
         </section>
       )}
 
       {profile && screen === 'duel' && <DuelLobby token={token} invite={invite} share={share} remember={remember} picker={picker}
         close={() => open('home')} start={next => void startRun(next)} />}
-      {screen === 'result' && room && result && <DuelResult room={room} state={result} close={() => { setRoom(undefined); open('home'); }} />}
+      {screen === 'result' && room && result && <DuelResult token={token} room={room} state={result} close={() => { setRoom(undefined); open('home'); }} />}
 
       {profile && screen === 'run' && <section className="telegram-game">
-        {course && <RunTrack character={character} checkpoint={runner.checkpoint} course={course} onReady={setTrackReady} latest={runner.latest} pose={runner.pose} steering={steering} jumpAt={runner.jumpAt}
-          pickupOrigin={pickupOrigin} turn={runner.turn} jump={runner.jump} turnBack={runner.turnBack} />}
+        {course && <RunTrack cycle={course.room ? undefined : cycle} character={character} checkpoint={runner.checkpoint} course={course} onReady={setTrackReady} latest={runner.latest} pose={runner.pose} steering={steering} jumpAt={runner.jumpAt}
+          slideAt={runner.slideAt} desiredLane={runner.desiredLane} pickupOrigin={pickupOrigin} turn={turn} jump={jump} slide={slide} />}
+        {racing && runner.state && !stopping && <ShareScore key={runner.state.id} token={token} mode="run" run={runner.state} />}
+        {runner.state && <RunFeedback state={runner.state} />}
         {room && <DuelHUD state={runner.state} room={room} />}
         <div className="telegram-claim-layer" ref={effects} aria-hidden="true" />
         <div className="telegram-run-hud">
-          <div><Footprints size={18} /> <strong>{formatDistance(runner.state?.mm ?? 0)}</strong></div>
-          <div ref={bag} aria-label="Peppers collected">
-            {reward ? <img src={getFruitBadge(reward.variety)} alt={PEPPERS[reward.variety].name} /> : <Gift size={18} />}
-            <strong>{runner.state?.collected ?? 0}</strong>
+          <div className="run-counter" aria-label="Distance">
+            <RunnerBadge kind="distance" /><strong title={formatDistance(runner.state?.mm ?? 0)}>{hudDistance(runner.state?.mm ?? 0)}</strong>
+          </div>
+          <div className="run-counter" ref={bag} aria-label="Peppers collected">
+            <RunnerBadge kind="peppers" pepper={reward?.variety} />
+            <strong title={String(runner.state?.collected ?? 0)}>{hudCount(runner.state?.collected ?? 0)}</strong>
           </div>
           <button className="telegram-tilt" type="button" aria-label="Tilt controls" aria-pressed={tiltControls} onClick={() => void enableTilt()}><Smartphone size={17} /></button>
           {audioButton}
@@ -600,18 +655,26 @@ export default function TelegramRunner() {
             : <>{profile.checkpoint && <button onClick={() => void startRun()}>Retry</button>}
               <button type="button" onClick={useDefaultCourse}>Run in Kadıköy now</button></>}</div>
         </div>}
-        <div className="telegram-run-note" role="status">
-          {stopping ? 'Saving your run…' : runner.issue || controlsNote || (room ? 'Steer into peppers · Jump for high ones' : canControl ? 'Tap a street or steer · Tap stick to jump' : course ? 'Preparing streets…' : courseNote)}
+        <div className="telegram-run-note" role="status" data-tutorial={canControl && !stopping && !runner.issue}>
+          {stopping ? 'Saving your run…' : runner.issue || controlsNote || (canControl ? 'Swipe ↑ jump · ↓ slide · ← → steer' : course ? 'Preparing streets…' : courseNote)}
         </div>
-        <RunJoystick disabled={!canControl} steering={steering} steer={steer} jump={jump} turnBack={turnBack} />
+        <RunJoystick disabled={!canControl} steering={steering} steer={steer} jump={jump} turnBack={room ? slide : turnBack} duel={!!room} />
       </section>}
 
       {profile && screen === 'rank' && <section className="telegram-card telegram-table">
         <h1>Leaderboard</h1>
-        <p>Ranked by longest run.</p>
+        <p>Your total distance <strong>{totalDistance(profile.player.totalMM)}</strong></p>
+        {profile.player.totalMM > 0 && <ShareScore token={token} mode={byScore ? 'score' : 'total'} />}
+        <div className="runner-ranks">
+          <button aria-pressed={!byScore} onClick={() => rankByScore(false)}>Total distance</button>
+          <button aria-pressed={byScore} onClick={() => rankByScore(true)}>Score</button>
+        </div>
         {boardStatus && <p role="status">{boardStatus}</p>}
         <ol>{board.map((player, index) => <li key={player.id} data-self={player.id === profile.player.id}>
-          <span>{index + 1}</span><Avatar player={player} /><strong>{player.name}</strong><span>{formatDistance(player.bestMM)}</span>
+          <span>{index + 1}</span><Avatar player={player} /><strong>{player.name}</strong><span className="runner-rank-value">
+            {byScore && <b>{player.bestScore.toLocaleString('en')} pts</b>}
+            {totalDistance(player.totalMM)}
+          </span>
         </li>)}</ol>
       </section>}
 

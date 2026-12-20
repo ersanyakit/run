@@ -168,3 +168,29 @@ test('a tangential entry cannot keep the runner circling a roundabout', () => {
   assert.ok(distance(entry,path.position) > 24);
   assert.ok(distance(path.position,prediction.point) < .05);
 });
+
+test('autopilot avoids a straight cul-de-sac but steering can still select it', () => {
+  const start={lng:29,lat:41}, end={lng:29,lat:41.0003};
+  const streets=new Streets(start,[[[29,41],[29,41.0001],[29,41.0002],[29,41.0003]],[[29,41.0001],[29.003,41.0001]]]);
+  const course={key:'spur',points:[start,end],distances:[0,33000],lengthMM:33000,local:true,streets};
+  const path=new RunnerPath(course);
+  const ahead=path.forecast()(80);
+  path.advance(80);
+  assert.ok(path.position.lng>29.0007 && distance(path.position,ahead.point)<.01);
+  const manual=new RunnerPath(course);
+  manual.advance(21,0);
+  assert.ok(manual.position.lat>41.00015);
+});
+
+test('isolated tile cannot bounce forever, reconnects to a through road', () => {
+  const start={lng:29,lat:41}, end={lng:29,lat:41.0001};
+  const path=new RunnerPath({key:'isolated',points:[start,end],distances:[0,11000],lengthMM:11000,local:true});
+  const ahead=path.forecast()(80);
+  for(let i=0;i<400;i++) path.advance(.2);
+  assert.ok(path.betweenStreets && distance(start,path.position)>50 && distance(path.position,ahead.point)<.01);
+  const graph = new Streets(start,[[[29,40.995],[29,41]]]);
+  assert.ok(path.useStreets(graph));
+  assert.ok(!path.betweenStreets);
+  path.advance(50);
+  assert.ok(path.position.lat<40.9991);
+});

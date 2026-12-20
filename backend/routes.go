@@ -13,15 +13,17 @@ import (
 )
 
 type publicPlayer struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Photo  string `json:"photo"`
-	BestMM int64  `json:"bestMM"`
-	Earned int64  `json:"earned"`
+	BestScore int64  `json:"bestScore"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Photo     string `json:"photo"`
+	BestMM    int64  `json:"bestMM"`
+	TotalMM   int64  `json:"totalMM"`
+	Earned    int64  `json:"earned"`
 }
 
 func playerView(p Player) publicPlayer {
-	return publicPlayer{ID: fmt.Sprint(p.ID), Name: p.Name, Photo: p.Photo, BestMM: p.BestMM, Earned: p.Earned}
+	return publicPlayer{BestScore: p.BestScore, ID: fmt.Sprint(p.ID), Name: p.Name, Photo: p.Photo, BestMM: p.BestMM, TotalMM: p.TotalMM, Earned: p.Earned}
 }
 func publicError(err error) string {
 	for _, known := range []error{errAuth, errPacket, errBalance, errRun, errInput, errDuel} {
@@ -42,7 +44,11 @@ func (s *service) link(code string) string {
 	return "https://t.me/" + s.botName + "?start=" + code
 }
 func validCharacter(value string) bool {
-	return value == "sumo" || value == "sheikh" || value == "athlete"
+	switch value {
+	case "sumo", "sheikh", "athlete", "bald", "mei", "blonde", "noor", "mali", "max":
+		return true
+	}
+	return false
 }
 func (s *service) routes(app *fiber.App) {
 	s.sockets(app)
@@ -75,6 +81,9 @@ func (s *service) routes(app *fiber.App) {
 		result["token"], result["notice"] = token, notice
 		return c.JSON(result)
 	})
+	s.publicCards(api)
+	s.duelPreviews(app)
+	s.cardHandlers(app, true, []string{"/s/:code"}, s.shortCard, func(code string) string { return s.origin + "/s/" + code })
 	member := api.Group("", func(c fiber.Ctx) error {
 		session, err := s.authenticate(tokenFrom(c))
 		if err != nil {
@@ -106,9 +115,28 @@ func (s *service) routes(app *fiber.App) {
 		}
 		return c.JSON(result)
 	})
+	member.Get("/online", func(c fiber.Ctx) error {
+		type onlinePlayer struct {
+			Name  string `json:"name"`
+			Photo string `json:"photo"`
+			Self  bool   `json:"self"`
+		}
+		players := []onlinePlayer{}
+		ids := s.online.ids()
+		if len(ids) > 0 {
+			err := s.db.Model(&Player{}).Select("name, photo, id = ? AS self", c.Locals("player").(int64)).
+				Where("id IN ?", ids).Order("self DESC, name ASC, id ASC").Scan(&players).Error
+			if err != nil {
+				return fail(c, 503, err)
+			}
+		}
+		return c.JSON(fiber.Map{"players": players})
+	})
+	member.Post("/cards", limiter.New(limiter.Config{Max: 30, Expiration: time.Minute, KeyGenerator: func(c fiber.Ctx) string { return fmt.Sprint(c.Locals("player")) }}), s.createCard)
+	member.Post("/cards/boost", limiter.New(limiter.Config{Max: 12, Expiration: time.Minute, KeyGenerator: func(c fiber.Ctx) string { return fmt.Sprint(c.Locals("player")) }}), s.shareBoost)
 	member.Get("/leaderboard", func(c fiber.Ctx) error {
-		var rows []Player
-		if err := s.db.Where("best_mm > 0").Order("best_mm DESC, id ASC").Limit(50).Find(&rows).Error; err != nil {
+		rows, err := s.rankings(c.Query("by") == "score")
+		if err != nil {
 			return fail(c, 503, err)
 		}
 		list := make([]publicPlayer, 0, len(rows))
@@ -189,7 +217,8 @@ func (s *service) profile(id int64) (fiber.Map, error) {
 			p.Checkpoint.Reverse = current.Reverse
 		}
 	}
-	return fiber.Map{"character": p.Character, "stats": playerXP(p, time.Now()), "checkpoint": p.Checkpoint, "player": playerView(p), "peppers": inventory, "referrals": referrals, "referredPlayers": people, "referralLink": s.link("r_" + p.InviteCode),
+	p.Daily.advance(time.Now(), 0, 0)
+	return fiber.Map{"daily": p.Daily, "character": p.Character, "stats": playerXP(p, time.Now()), "checkpoint": p.Checkpoint, "player": playerView(p), "peppers": inventory, "referrals": referrals, "referredPlayers": people, "referralLink": s.link("r_" + p.InviteCode),
 		"flags": fiber.Map{"runner": true, "pepperPackets": s.packets, "farming": false, "construction": false, "wallet": false}}, nil
 }
 
@@ -203,4 +232,14 @@ func (s *service) referrals(id int64, offset int) ([]publicPlayer, error) {
 		people = append(people, playerView(p))
 	}
 	return people, nil
+}
+
+func (s *service) rankings(byScore bool) ([]Player, error) {
+	var rows []Player
+	query := s.db.Select("id, name, photo, best_score, total_mm, best_mm, earned").Where("total_mm > 0")
+	if byScore {
+		query = query.Where("best_score > 0").Order("best_score DESC")
+	}
+	err := query.Order("total_mm DESC, id ASC").Limit(50).Find(&rows).Error
+	return rows, err
 }

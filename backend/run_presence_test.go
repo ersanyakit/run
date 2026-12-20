@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
@@ -49,16 +50,16 @@ func TestOnline(t *testing.T) {
 	}
 	online.change("a", onlineSocket{1, emit})
 	online.change("b", onlineSocket{1, emit})
-	if state.Count != 1 {
+	if state.Count != 1 || !slices.Equal(online.ids(), []int64{1}) {
 		t.Fatal("duplicate sessions")
 	}
 	online.change("c", onlineSocket{2, emit})
 	online.change("a", onlineSocket{})
-	if state.Count != 2 {
+	if ids := online.ids(); state.Count != 2 || len(ids) != 2 || !slices.Contains(ids, 1) || !slices.Contains(ids, 2) {
 		t.Fatal("first device disconnected")
 	}
 	online.change("b", onlineSocket{})
-	if state.Count != 1 {
+	if state.Count != 1 || !slices.Equal(online.ids(), []int64{2}) {
 		t.Fatal("last device disconnected")
 	}
 }

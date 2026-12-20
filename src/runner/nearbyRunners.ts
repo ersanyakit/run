@@ -13,6 +13,7 @@ export function drawRunnerSprite(sprite: HTMLElement, heading: number, phase: nu
 }
 
 export class NearbyRunners {
+  private present = new Set<string>();
   private players = new Map<string, {
     pose: RunPose;
     marker: Marker;
@@ -23,7 +24,8 @@ export class NearbyRunners {
   constructor(private world: MapLibre) {}
 
   draw(peers: NearbyRunner[], self: RunPose, bearing: number, dt: number) {
-    const present = new Set<string>();
+    const present = this.present;
+    present.clear();
     for (const peer of peers) {
       present.add(peer.id);
       let player = this.players.get(peer.id);
@@ -53,11 +55,14 @@ export class NearbyRunners {
       pose.lat += (peer.lat - pose.lat) * blend;
       pose.heading += angleDelta(peer.heading - pose.heading) * blend;
       pose.air += (peer.air - pose.air) * blend;
+      pose.slide = (pose.slide ?? 0) + ((peer.slide ?? 0) - (pose.slide ?? 0)) * blend;
       marker.setLngLat(pose);
       const gap = distance(self, pose);
       const scale = Math.max(.37, 1 - gap * .01);
-      const nudge = gap < 2 ? (2 - gap) * (Number(peer.id) % 2 ? -30 : 30) : 0;
-      body.style.transform = `translate(${nudge}px,${-pose.air * jumpHeight * scale}px) scale(${scale})`;
+      // Keep a close opponent visible when both runners occupy the same lane.
+      const nudge = Math.max(0, 1 - gap/6) * (Number(peer.id) % 2 ? -56 : 56);
+      body.style.opacity = gap < 6 ? String(.58 + gap*.07) : '1';
+      body.style.transform = `translate(${nudge}px,${-pose.air * jumpHeight * scale}px) scale(${scale},${scale * (1-.54*pose.slide)})`;
       drawRunnerSprite(sprite, pose.heading - bearing, performance.now() / 480 % 1, peer.running, pose.air);
     }
     for (const [id, player] of this.players) {

@@ -50,7 +50,7 @@ func main() {
 	pool.SetMaxOpenConns(16)
 	pool.SetMaxIdleConns(8)
 	pool.SetConnMaxLifetime(time.Hour)
-	if err := db.AutoMigrate(&Player{}, &Session{}, &Holding{}, &Duel{}, &Run{}, &RunDrop{}, &Packet{}, &PacketClaim{}, &WelcomeGrant{}, &ReferralGrant{}); err != nil {
+	if err := db.AutoMigrate(&SharedCard{}, &Player{}, &Session{}, &Holding{}, &Duel{}, &Run{}, &RunDrop{}, &Packet{}, &PacketClaim{}, &WelcomeGrant{}, &ReferralGrant{}); err != nil {
 		log.Fatalf("PostgreSQL migration failed: %v", err)
 	}
 	if err := welcome(db, 0); err != nil {

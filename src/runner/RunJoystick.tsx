@@ -4,13 +4,14 @@ import type { RunSteering } from './runnerPath';
 
 interface Props {
   disabled: boolean;
+  duel: boolean;
   steering: RunSteering;
   steer: (lane: number) => void;
   jump: () => void;
   turnBack: () => void;
 }
 
-export function RunJoystick({ disabled, steering, steer, jump, turnBack }: Props) {
+export function RunJoystick({ duel, disabled, steering, steer, jump, turnBack }: Props) {
   const gesture = useRef<{ id: number; x: number; y: number; steered: boolean; reversing: boolean } | undefined>(undefined);
   const knob = useRef<HTMLSpanElement>(null);
 
@@ -67,7 +68,7 @@ export function RunJoystick({ disabled, steering, steer, jump, turnBack }: Props
   }
 
   return <div className="telegram-joystick" role="group" tabIndex={disabled ? -1 : 0}
-    aria-label="Joystick. Hold toward a street to steer. Pull down to turn back. Tap the center to jump."
+    aria-label={duel ? "Joystick. Pull down to slide. Tap to jump." : "Joystick. Hold toward a street to steer. Pull down to turn back. Tap the center to jump."}
     aria-disabled={disabled}
     onPointerDown={event => {
       if (disabled || gesture.current || event.button !== 0) return;

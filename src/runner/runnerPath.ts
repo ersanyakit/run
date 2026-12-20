@@ -1,3 +1,4 @@
+import { walkStep } from '../game/walking';
 import { angleDelta, azimuth, distance, Streets, StreetWalker } from '../game/streets';
 import type { VillagePoint } from '../game/village';
 import { pointAlong, type Course } from './course';
@@ -58,7 +59,33 @@ function chooseExit(junction: Junction, angle: number) {
   return exits.sort((a, b) => Math.abs(offset(a) - angle) - Math.abs(offset(b) - angle))[0];
 }
 
+// Walker exits are graph vertices. Look through bends and short cul-de-sacs
+// without snapping to the nearest road again at every vertex.
+function throughRoad(from: VillagePoint, exit: VillagePoint) {
+  const pending = [{from, exit, length:0}];
+  const visited = new Set<VillagePoint>();
+  while (pending.length && visited.size < 96) {
+    const edge = pending.pop()!;
+    if (visited.has(edge.exit)) continue;
+    visited.add(edge.exit);
+    const length = edge.length + distance(edge.from,edge.exit);
+    if (length >= 110) return true;
+    const links = (edge.exit as VillagePoint & { links?: Set<VillagePoint> }).links;
+    if (!links) continue;
+    for (const next of links) {
+      if (distance(next,edge.from) < .05 || distance(next,from) < .05) continue;
+      pending.push({from:edge.exit,exit:next,length});
+    }
+  }
+  return false;
+}
+
 export class RunnerPath {
+  private readonly solo: boolean;
+  private deadEnd = false;
+  private bridging = false;
+
+  get betweenStreets() { return this.bridging; }
   private walker: StreetWalker;
   private lastJunction?: Junction;
   private returning?: Junction;
@@ -68,17 +95,22 @@ export class RunnerPath {
 
   constructor(course: Course | RunnerPath) {
     if (course instanceof RunnerPath) {
+      this.solo = course.solo;
+      this.deadEnd = course.deadEnd;
+      this.bridging = course.bridging;
       this.walker = course.walker.fork();
       this.exits = new Map(course.exits);
       this.lastJunction = course.lastJunction;
       this.returning = course.returning;
       return;
     }
+    this.solo = !course.room;
     const { point, heading } = pointAlong(course, 0);
     const streets = course.streets ?? new Streets(point, [course.points.map(({ lng, lat }) => [lng, lat])]);
     this.walker = new StreetWalker(streets, point, heading);
   }
 
+  get streets() { return this.walker.streets; }
   get position() { return this.walker.position; }
   get heading() { return this.returning?.heading ?? this.walker.heading; }
   get origin() { return this.walker.streets.origin; }
@@ -94,13 +126,16 @@ export class RunnerPath {
   useStreets(streets: Streets) {
     const road = streets.nearest(this.position, 6, this.heading);
     if (!road || this.navigating) return false;
+    if (this.bridging && ![road.a, road.b].some(exit =>
+      distance(road.point,exit) > .05 && Math.cos(azimuth(road.point,exit)-this.heading) > .05 && throughRoad(road.point,exit))) return false;
+    this.bridging = false;
     this.walker = new StreetWalker(streets, road.point, this.heading);
-    this.exits.clear();
     this.lastJunction = this.returning = undefined;
     return true;
   }
 
   reverse() {
+    this.deadEnd = false;
     this.exits.clear();
     this.walker.stop();
     this.walker.heading = angleDelta(this.heading + Math.PI);
@@ -109,6 +144,10 @@ export class RunnerPath {
 
   advance(metres: number, turn?: number, onTurn?: () => void) {
     const walker = this.walker;
+    if (this.bridging) {
+      walker.position = walkStep(walker.position,Math.sin(walker.heading),Math.cos(walker.heading),metres);
+      return metres;
+    }
     if (turn !== undefined && this.navigating) {
       walker.stop();
       walker.heading = this.heading;
@@ -131,7 +170,10 @@ export class RunnerPath {
       const key = walker.position.lng.toFixed(6) + '/' + walker.position.lat.toFixed(6);
       const previous = this.exits.get(key);
       const requested = turn !== undefined ? chooseExit(junction, turn) : undefined;
-      const options = previous ? exits.filter(exit => distance(exit, previous) > .05) : exits;
+      const through = this.solo && !requested ? exits.filter(v => throughRoad(walker.position,v)) : [];
+      if (through.length || requested) this.deadEnd = false;
+      const candidates = through.length ? through : exits;
+      const options = previous && candidates.length>1 ? candidates.filter(exit => distance(exit, previous) > .05) : candidates;
       const exit = requested ?? chooseExit({ ...junction, exits: options }, 0) ?? exits[0];
       this.exits.delete(key);
       if (this.exits.size >= 32) this.exits.delete(this.exits.keys().next().value!);
@@ -153,8 +195,21 @@ export class RunnerPath {
     }
     while (remaining > .0001) {
       const moved = walker.advance(Math.min(3, remaining), walker.heading, 0, true, undefined, takeTurn);
-      if (moved < .0001 && !walker.turnedBack) break;
       remaining = Math.max(0, remaining - moved);
+      if (this.solo && (walker.turnedBack || moved < .0001)) {
+        // One U-turn can lead back to a junction. A second without a usable
+        // exit means an isolated tile fragment. Continue on the offline track
+        // while RunTrack looks for another connected road.
+        if (this.deadEnd || !walker.turnedBack) {
+          if (walker.turnedBack) walker.heading = angleDelta(walker.heading + Math.PI);
+          walker.stop();
+          this.bridging = true;
+          this.lastJunction = undefined;
+          walker.position = walkStep(walker.position,Math.sin(walker.heading),Math.cos(walker.heading),remaining);
+          return metres;
+        }
+        this.deadEnd = true;
+      } else if (moved < .0001 && !walker.turnedBack) break;
     }
     if (this.lastJunction && distance(this.lastJunction.point, this.position) > 4) this.lastJunction = undefined;
     return metres - remaining;

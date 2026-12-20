@@ -1,0 +1,13 @@
+{
+  "laneMS": 155,
+  "jumpMS": 720,
+  "anticipationMS": 32,
+  "slideMS": 660,
+  "slideEnterMS": 85,
+  "slideExitMS": 135,
+  "coyoteMS": 100,
+  "bufferMS": 120,
+  "landingMS": 110,
+  "cameraSeconds": 0.105,
+  "swipePX": 16
+}

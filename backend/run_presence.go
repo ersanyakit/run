@@ -14,6 +14,7 @@ const nearbyRunners = 12
 const presenceTTL = 2500 * time.Millisecond
 
 type runPose struct {
+	Slide   float64 `json:"slide,omitempty"`
 	Lng     float64 `json:"lng"`
 	Lat     float64 `json:"lat"`
 	Heading float64 `json:"heading"`
@@ -77,7 +78,7 @@ func (p *runPresence) nearby(player int64, socket string, pose *runPose, state r
 		return nil
 	}
 	if pose == nil || math.Abs(pose.Lat) > 85 || math.Abs(pose.Lng) > 180 ||
-		math.Abs(pose.Heading) > math.Pi || pose.Air < 0 || pose.Air > 1 {
+		math.Abs(pose.Heading) > math.Pi || pose.Air < 0 || pose.Air > 1 || pose.Slide < 0 || pose.Slide > 1 {
 		return nil
 	}
 	if p.players == nil {
@@ -170,4 +171,20 @@ func (p *onlinePlayers) change(key string, client onlineSocket) {
 	for _, conn := range listeners {
 		conn.emit(body)
 	}
+}
+
+// Take a consistent snapshot under the same lock as the socket counter.
+// Profile lookups happen after the lock is released.
+func (p *onlinePlayers) ids() []int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	seen := make(map[int64]bool, len(p.sockets))
+	ids := make([]int64, 0, len(p.sockets))
+	for _, client := range p.sockets {
+		if !seen[client.player] {
+			seen[client.player] = true
+			ids = append(ids, client.player)
+		}
+	}
+	return ids
 }
