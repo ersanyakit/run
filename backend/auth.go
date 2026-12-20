@@ -89,7 +89,24 @@ func (s *service) authenticate(token string) (Session, error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return session, errAuth
 	}
+	if err == nil && time.Until(session.ExpiresAt) < time.Hour {
+		err = s.extendSession(&session)
+	}
 	return session, err
+}
+
+func (s *service) extendSession(session *Session) error {
+	now := time.Now().UTC()
+	next := now.Add(12 * time.Hour)
+	result := s.db.Model(&Session{}).Where("token_hash = ? AND expires_at > ?", session.TokenHash, now).Update("expires_at", next)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errAuth
+	}
+	session.ExpiresAt = next
+	return nil
 }
 func (s *service) login(raw, previousToken, invite string) (string, int64, string, error) {
 	now := time.Now().UTC()

@@ -15,13 +15,15 @@ import (
 var varieties = []string{"kapia", "long-green", "charleston", "bell", "paste", "hot", "sweet", "jalapeno", "habanero", "chili", "hungarian", "purple"}
 
 type Player struct {
-	ID         int64  `gorm:"primaryKey;autoIncrement:false"`
-	Name       string `gorm:"size:160"`
-	Photo      string `gorm:"size:2048"`
-	InviteCode string `gorm:"size:32;uniqueIndex;not null"`
-	ReferrerID *int64 `gorm:"index"`
-	RunID      string `gorm:"size:32"`
-	BestMM     int64  `gorm:"index"`
+	Character  string      `gorm:"size:12"`
+	Checkpoint *checkpoint `gorm:"serializer:json;type:jsonb"`
+	ID         int64       `gorm:"primaryKey;autoIncrement:false"`
+	Name       string      `gorm:"size:160"`
+	Photo      string      `gorm:"size:2048"`
+	InviteCode string      `gorm:"size:32;uniqueIndex;not null"`
+	ReferrerID *int64      `gorm:"index"`
+	RunID      string      `gorm:"size:32"`
+	BestMM     int64       `gorm:"index"`
 	TotalMM    int64
 	Earned     int64 `gorm:"index"`
 	GPSBestMM  int64 `gorm:"index"`
@@ -40,11 +42,15 @@ type Holding struct {
 	Count    int64  `gorm:"not null;check:count >= 0"`
 }
 type Run struct {
+	DuelCode      string `gorm:"size:16"`
+	Character     string `gorm:"size:12"`
+	BoostUntil    time.Time
 	ID            string `gorm:"size:32;primaryKey"`
 	PlayerID      int64  `gorm:"index;not null"`
 	Seed          []byte `gorm:"not null"`
 	Sequence      int64
 	SocketID      string `gorm:"size:64"`
+	ClientKey     string `gorm:"size:64"`
 	LaneChangedAt time.Time
 	MM            int64
 	Lane          int
@@ -56,6 +62,7 @@ type Run struct {
 	JumpedAt      time.Time
 	RouteMM       int64
 	Reverse       bool
+	PepperLeg     int64
 	TurnedAt      time.Time
 	FixAt         int64
 	LastGPSAt     time.Time
@@ -66,13 +73,15 @@ type Run struct {
 	ClosedAt      *time.Time
 }
 type RunDrop struct {
-	RunID     string `gorm:"primaryKey;size:32"`
-	Number    int64  `gorm:"primaryKey;autoIncrement:false"`
-	Variety   string `gorm:"size:24"`
-	Latitude  float64
-	Longitude float64
-	Eligible  bool
-	Claimed   bool
+	RunID           string `gorm:"primaryKey;size:32"`
+	Number          int64  `gorm:"primaryKey;autoIncrement:false"`
+	Variety         string `gorm:"size:24"`
+	Latitude        float64
+	Longitude       float64
+	Eligible        bool
+	Claimed         bool
+	ClaimedSequence int64
+	CrossedAt       time.Time
 }
 type Packet struct {
 	Code      string `gorm:"size:32;primaryKey"`
@@ -143,6 +152,7 @@ func (s *service) maintenance(ctx context.Context) {
 		case <-ticker.C:
 			now := time.Now().UTC()
 			_ = s.db.Where("expires_at < ?", now.Add(-24*time.Hour)).Delete(&Session{}).Error
+			_ = s.db.Where("expires_at < ?", now.Add(-time.Hour)).Delete(&Duel{}).Error
 			var packets []Packet
 			if s.db.Where("expires_at <= ? AND remaining > 0", now).Limit(100).Find(&packets).Error != nil {
 				continue

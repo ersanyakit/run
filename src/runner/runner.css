@@ -25,7 +25,7 @@
 .telegram-card h2 { font-size: 16px; margin: 0 0 12px; }
 .telegram-card p { color: #e0c8a7; font-size: 14px; margin: 0 0 13px; }
 .telegram-card .telegram-kicker { text-transform: uppercase; font-weight: 700; letter-spacing: .17em; font-size: 11px; color: #ffc383; }
-.telegram-primary, .telegram-secondary, .telegram-plain, .telegram-stop, .telegram-controls button { cursor: pointer; }
+.telegram-primary, .telegram-secondary, .telegram-plain, .telegram-stop { cursor: pointer; }
 .telegram-primary, .telegram-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border-radius: 12px; min-height: 46px; font-weight: 750; padding: 8px 11px; }
 .telegram-primary { background: #ffaa61; color: #2b1a0b; text-decoration: none; }
 .telegram-secondary { border: 1px solid #9d7247; color: #fff0d8; margin: 7px 0; background: #392c1d; }
@@ -59,8 +59,25 @@
 .telegram-run-hud div, .telegram-stop { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 6px 9px; border: 1px solid #8c6840; border-radius: 9px; background: #251b12ee; }
 .telegram-run-hud img { width: 25px; height: 25px; }
 .telegram-stop { margin-left: auto; color: #ffb778; }
-.telegram-controls { position: absolute; bottom: calc(var(--bottom) + 40px); left: var(--left); right: var(--right); display: flex; justify-content: space-between; pointer-events: none; }
-.telegram-controls button { pointer-events: auto; display: grid; place-items: center; width: 47px; height: 47px; border: 1px solid #ab7545; border-radius: 50%; background: #211810d9; }
+.telegram-joystick {
+  position:absolute; z-index:5; left:var(--left); bottom:calc(var(--bottom) + 34px);
+  width:126px; height:126px; border:1px solid #c58a537d; border-radius:50%; touch-action:none;
+  background:radial-gradient(circle at 45% 35%, #332314da, #171209da 72%);
+  color:#ffdbad; box-shadow:inset 0 0 0 5px #ffffff0b, 0 3px 10px #1c120c60;
+}
+.telegram-joystick[aria-disabled=true] { opacity:.5; }
+.telegram-joystick:focus-visible { outline:2px solid #ffc281; outline-offset:4px; }
+.telegram-joystick svg, .telegram-stick-knob { position:absolute; pointer-events:none; }
+.telegram-stick-up { top:11px; left:50%; transform:translateX(-50%); }
+.telegram-stick-left { left:11px; top:50%; transform:translateY(-50%); }
+.telegram-stick-right { right:11px; top:50%; transform:translateY(-50%); }
+.telegram-stick-down { bottom:11px; left:50%; transform:translateX(-50%); }
+.telegram-stick-knob {
+  width:45px; height:45px; left:50%; top:50%; border:1px solid #ffc780; border-radius:50%;
+  background:radial-gradient(circle at 36% 25%, #ffcf8d, #cf783b 59%, #7e3d20 92%);
+  box-shadow:0 3px 7px #1a100bcc, inset 0 -3px 7px #52270879;
+  transform:translate(-50%, -50%) translate(var(--stick-x, 0px), var(--stick-y, 0px));
+}
 .telegram-run-note { position: absolute; bottom: 19px; left: 70px; right: 70px; text-align: center; font-size: 12px; text-shadow: 0 2px 4px #000; pointer-events: none; }
 .telegram-pickup { position: absolute; top: 71%; left: 50%; display: flex; align-items: center; gap: 3px; color: #ffdc98; font: 700 24px Georgia, serif; text-shadow: 0 1px 4px #000; pointer-events: none; animation: telegram-pepper-fly .65s ease-out both; }
 .telegram-pickup img { width: 34px; filter: drop-shadow(0 0 9px #ffc36f); }
@@ -70,16 +87,15 @@
 .telegram-real-map { position: absolute; inset: 0; z-index: 1; }
 .telegram-map-sky { position: absolute; top: 0; width: 100%; height: var(--telegram-sky-height,38%); object-fit: cover; object-position: center 65%; mask-image: linear-gradient(black 87%, transparent); z-index: 0; pointer-events: none; }
 .telegram-map-runner { width: 1px; height: 1px; pointer-events: none; z-index: 2; }
-.telegram-map-runner .telegram-avatar { display: block; left: -52px; top: auto; bottom: -6px; width: 104px; transform: none; }
-.telegram-map-runner::before { position: absolute; left: -22px; top: -9px; width: 44px; height: 18px; background: radial-gradient(ellipse,#172219c9,transparent 72%); content: ''; }
-.telegram-map-runner[data-fallback=true]::after { content: '●'; position: absolute; inset: auto auto 0 -7px; color: #ffb772; font-size: 18px; }
-.telegram-controls button, .telegram-pepper-bubble, .telegram-audio, .telegram-story-action {
+.telegram-map-runner .telegram-avatar { display: block; left: -70px; top: auto; bottom: -9px; width: 140px; transform: none; }
+.telegram-map-runner::before { position: absolute; left: -37px; top: -9px; width: 74px; height: 18px; background: radial-gradient(ellipse,#172219c9,transparent 72%); opacity: calc(1 - var(--jump-lift, 0) * .45); content: ''; }
+.telegram-pepper-bubble, .telegram-audio, .telegram-story-action {
   appearance: none;
   padding: 0;
   min-width: 0;
   min-height: 0;
 }
-.telegram-controls button, .telegram-pepper-bubble, .telegram-audio, .telegram-profile-photo, .telegram-story-ring {
+.telegram-pepper-bubble, .telegram-audio, .telegram-profile-photo, .telegram-story-ring {
   flex: none;
   aspect-ratio: 1 / 1;
   box-sizing: border-box;
@@ -189,23 +205,150 @@
 }
 
 .telegram-runner-body { position:absolute; inset:0; }
-.telegram-avatar-sprite { display:none; position:absolute; width:104px; height:149px; left:-52px; bottom:-6px; background-size:1200% 100%; }
+.telegram-avatar-sprite { display:none; position:absolute; width:140px; height:154px; left:-70px; bottom:-9px; background-size:1400% 500%; }
 .telegram-map-runner[data-fallback=true] .telegram-avatar { display:none; }
 .telegram-map-runner[data-fallback=true] .telegram-avatar-sprite { display:block; }
-.telegram-map-runner[data-running=true] .telegram-avatar-sprite { animation: telegram-run-sprite .612s steps(11) infinite; }
-@keyframes telegram-run-sprite { to { background-position:100% 0; } }
-.telegram-track button.telegram-pepper-bubble { cursor:pointer; pointer-events:auto; padding:0; }
-.telegram-track button.telegram-pepper-bubble[data-high=true] { box-shadow: 0 0 12px #ffb650a4; }
-.telegram-claim-layer { position:fixed; inset:0; pointer-events:none; z-index:6; }
-.telegram-claim-flight { position:fixed; z-index:7; pointer-events:none; }
-.telegram-claim-ripple { position:fixed; width:35px; height:35px; border:2px solid #ffca77; border-radius:50%; pointer-events:none; animation:telegram-claim-ripple .43s ease-out both; }
-@keyframes telegram-claim-ripple {
-  from { transform:translate(-50%,-50%) scale(.6); opacity:1; box-shadow: 0 0 11px #ffa34b; }
-  to { transform:translate(-50%,-50%) scale(2.4); opacity:0; }
+.telegram-nearby-runner { z-index:1; }
+.telegram-nearby-runner .telegram-avatar-sprite { filter:drop-shadow(0 0 3px #71e5ff); }
+.telegram-nearby-runner .telegram-runner-body::after {
+  content:''; position:absolute; width:8px; height:8px; left:-4px; bottom:148px;
+  border-radius:50%; background:#71e5ff; box-shadow:0 0 0 2px #15323e, 0 0 8px #4acde7;
 }
-.telegram-controls button { touch-action: none; }
-.telegram-controls button:active { transform:scale(.9); background:#6b421f; }
+.telegram-road-pepper { width:1px; height:1px; color:#ffcc7b; pointer-events:none; }
+.telegram-road-pepper[data-high=true] { color:#ffe896; }
+.telegram-road-pepper::before {
+  content:''; position:absolute; width:36px; height:12px; left:-18px; top:-6px;
+  border-radius:50%; background:radial-gradient(ellipse, currentColor, #ffb27070 37%, transparent 72%);
+  opacity:.72; transform:scale(var(--pepper-scale, 1));
+}
+.telegram-road-pepper[data-high=true]::after {
+  content:''; position:absolute; width:12px; height:7px; left:-6px; bottom:10px;
+  background:currentColor; clip-path:polygon(0 100%,50% 0,100% 100%,50% 55%);
+  filter:drop-shadow(0 0 3px #ff9f40);
+}
+.telegram-road-fruit {
+  position:absolute; display:grid; place-items:center; width:46px; height:46px; left:-23px;
+  bottom:calc(var(--pepper-height, 25px) - 23px); transform:scale(var(--pepper-scale, 1));
+}
+.telegram-road-fruit img {
+  position:relative; z-index:1; width:100%; height:100%; object-fit:contain;
+  filter:drop-shadow(0 2px 1px #1c140d) drop-shadow(0 0 6px #ff92268c);
+  animation:telegram-road-hover 1.65s ease-in-out var(--pepper-delay, 0s) infinite;
+}
+.telegram-road-fruit::before {
+  content:''; position:absolute; inset:-5px; border-radius:50%;
+  background:radial-gradient(circle, #ffe7a85c, #ff9d2e26 54%, transparent 71%);
+  animation:telegram-road-glow 1.65s ease-in-out var(--pepper-delay, 0s) infinite;
+}
+.telegram-road-pepper[data-pulling=true] { z-index:3; }
+.telegram-road-pepper[data-pulling=true]::before,
+.telegram-road-pepper[data-pulling=true]::after { opacity:0; }
+.telegram-road-pepper[data-pulling=true] img { animation:none; }
+@keyframes telegram-road-hover {
+  0%,100% { transform:translateY(2px) rotate(-9deg); }
+  50% { transform:translateY(-7px) rotate(9deg); }
+}
+@keyframes telegram-road-glow {
+  0%,100% { opacity:.54; transform:scale(.88); }
+  50% { opacity:1; transform:translateY(-4px) scale(1.14); }
+}
+.telegram-claim-layer { position:fixed; inset:0; pointer-events:none; z-index:6; }
+.telegram-claim-flight {
+  position:fixed; z-index:7; pointer-events:none; width:46px; height:46px;
+  filter:drop-shadow(0 0 9px var(--pepper-glow, #ffba71));
+}
+.telegram-claim-ripple { position:fixed; pointer-events:none; }
+.telegram-claim-ripple::before {
+  content:''; position:absolute; width:34px; height:34px; border:2px solid currentColor;
+  border-radius:50%; animation:telegram-claim-ripple .43s ease-out both;
+}
+.telegram-claim-ripple i {
+  position:absolute; border-radius:50%; width:5px; height:5px; background:currentColor;
+  box-shadow:0 0 9px currentColor; animation:telegram-claim-spark .44s ease-out both;
+}
+@keyframes telegram-claim-ripple {
+  from { transform:translate(-50%,-50%) scale(.45); opacity:1; box-shadow:0 0 11px currentColor; }
+  to { transform:translate(-50%,-50%) scale(2.25); opacity:0; }
+}
+@keyframes telegram-claim-spark {
+  from { transform:rotate(var(--spark-angle)) translateX(6px) scale(1.25); opacity:1; }
+  to { transform:rotate(var(--spark-angle)) translateX(38px) scale(.15); opacity:0; }
+}
+.telegram-run-hud [aria-label="Peppers collected"] { position:relative; }
+.telegram-claim-count {
+  position:absolute; top:100%; left:50%; pointer-events:none; color:#ffe6a1;
+  font-weight:850; text-shadow:0 1px 4px #3a1b06; animation:telegram-claim-count .62s ease-out both;
+}
+@keyframes telegram-claim-count {
+  from { transform:translate(-50%, -35%) scale(.7); opacity:1; }
+  35% { transform:translate(-50%, 10%) scale(1.2); opacity:1; }
+  to { transform:translate(-50%, 65%) scale(1); opacity:0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .telegram-road-fruit img, .telegram-road-fruit::before { animation:none; }
+  .telegram-claim-count { transform:translateX(-50%); animation:telegram-pepper-fade .65s ease-in both; }
+}
 .telegram-run-note { bottom:calc(var(--bottom) + 8px); left:var(--left); right:var(--right); }
 
 .telegram-track { isolation: isolate; }
-.telegram-controls, .telegram-run-note { z-index: 5; }
+.telegram-run-note { z-index: 5; }
+.telegram-stop:disabled { opacity:.55; }
+
+/* Runner portraits use the front-facing idle frame of the in-game atlas. */
+.runner-portrait { display:block; width:100%; aspect-ratio:10/11; background-size:1400% 500%; background-position:92.307692% 100%; }
+.runner-wheel .farm-wheel-seed-choice { width:22%; padding:0; overflow:hidden; }
+.runner-wheel .farm-wheel-seed-choice .runner-portrait { width:88%; }
+.runner-wheel .farm-wheel-hub .runner-portrait { width:49%; }
+.runner-wheel .farm-wheel-commit { width:82%; min-height:39px; }
+.runner-wheel .farm-wheel-center { top:51%; }
+.runner-profile, .runner-pick, .duel-heading { display:flex; align-items:center; gap:10px; }
+.runner-pick { cursor:pointer; border:1px solid #d19b56; padding:3px 11px 3px 3px; border-radius:30px; background:#241d15dc; text-align:left; gap:3px; }
+.runner-pick .runner-portrait { width:46px; }
+.runner-pick small, .runner-pick strong { display:block; font-size:13px; line-height:1.2; }
+.runner-pick small { color:#ffc886; font-size:11px; }
+.telegram-home { padding-top:32px; }
+.telegram-home h1 { margin-bottom:12px; }
+.duel-stats { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; flex:1; font-size:14px; }
+.duel-stats strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.duel-stats b { color:#ffcf78; }
+.duel-stats small { grid-column:1/-1; color:#eddbbc; font-size:11px; }
+.runner-profile .duel-stats { grid-template-columns:auto; }
+.runner-profile .duel-stats strong { display:none; }
+.telegram-shell[data-screen=duel] .telegram-content { padding-bottom:calc(12px + var(--bottom)); }
+.duel-heading { margin-bottom:14px; }
+.duel-heading > strong { font:700 clamp(19px,5vw,27px) Georgia,serif; }
+.duel-heading > button:first-child { padding:7px; cursor:pointer; }
+.duel-heading .runner-pick { margin-left:auto; }
+.duel-lobby { padding:14px; }
+.duel-lobby p { font-size:13px; overflow-wrap:anywhere; }
+.duel-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:17px; }
+.duel-venue { display:grid; align-content:start; position:relative; border-radius:13px; overflow:hidden; text-align:left; border:2px solid #665036; background:#1b1915; }
+.duel-lobby button { cursor:pointer; }
+.duel-lobby button:disabled { opacity:.55; }
+.duel-venue img { width:100%; aspect-ratio:1.65; object-fit:cover; }
+.duel-venue strong { padding:9px 8px 2px; font-size:clamp(12px,3.3vw,15px); line-height:1.15; }
+.duel-venue small { padding:2px 8px 10px; font-size:11px; color:#dbc59f; }
+.duel-venue[aria-pressed=true] { border-color:#ffc474; background:#49331b; }
+.duel-venue svg { position:absolute; top:6px; right:6px; background:#ffce84; color:#231c14; border-radius:50%; padding:3px; stroke-width:3px; }
+.duel-lobby > .duel-venue { margin-bottom:15px; }
+.duel-lobby > .duel-venue img { aspect-ratio:2; }
+.duel-amount { display:flex; gap:5px; margin-bottom:9px; }
+.duel-amount button { flex:1; padding:10px 0; font-weight:700; font-size:clamp(12px,3.4vw,15px); color:#ffce90; background:#191712; border:1px solid #725532; border-radius:9px; }
+.duel-amount [aria-pressed=true] { background:#ffc87b; color:#231b10; }
+.duel-prize { display:flex; align-items:center; justify-content:center; gap:10px; padding:8px; margin:15px 0; background:#513619; color:#ffd581; border-radius:13px; }
+.duel-prize img { width:39px; height:39px; object-fit:contain; }
+.duel-result { text-align:center; overflow-wrap:anywhere; }
+.duel-result svg { margin:8px auto 20px; color:#ffc171; }
+.duel-result p { margin-top:12px; }
+.duel-hud { position:absolute; z-index:3; top:calc(var(--top) + 60px); left:var(--left); display:grid; gap:4px; font-size:12px; padding:9px 13px; background:#201912e8; border:1px solid #bb854b; border-radius:12px; max-width:calc(100% - 30px); pointer-events:none; }
+.duel-hud span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#83edff; }
+.duel-hud b { color:#ffcc7e; }
+.duel-hud progress { width:100%; height:6px; accent-color:#ffb761; }
+.duel-hud progress + progress { accent-color:#71e5ff; }
+.duel-countdown { position:absolute; z-index:3; top:33%; left:50%; transform:translate(-50%,-50%); color:#fff1bc; font-size:22px; font-weight:900; background:#302216e8; padding:12px 20px; border-radius:18px; text-align:center; }
+.telegram-map-runner::before { transform:scale(calc(1 - var(--jump-lift, 0) * .48)); }
+.telegram-road-pepper[data-pulling=true] .telegram-road-fruit { filter:drop-shadow(0 0 7px #ffe775); }
+.duel-venue img { image-rendering:auto; }
+.runner-online { position:absolute; z-index:4; top:calc(var(--top) + 43px); left:calc(var(--left) + 9px); display:flex; gap:5px; align-items:center; color:#b6e6ac; font:600 11px system-ui; pointer-events:none; }
+.runner-online::before { content:''; width:6px; height:6px; background:#8eed99; box-shadow:0 0 6px #90fa95; border-radius:50%; }
+.telegram-shell[data-screen=run] .runner-online { top:auto; bottom:calc(var(--bottom) + 36px); right:var(--right); left:auto; padding:4px 9px; border-radius:20px; background:#162218df; }

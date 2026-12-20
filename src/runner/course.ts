@@ -1,3 +1,4 @@
+import type { Checkpoint } from './api';
 import route from './practiceCourse.json';
 import { loadStreetLines } from '../game/farmLandData';
 import { azimuth, distance, StreetWalker, Streets } from '../game/streets';
@@ -5,19 +6,23 @@ import type { VillagePoint } from '../game/village';
 
 export interface Course {
   key: string;
+  room?: string;
+  resume?: Checkpoint;
   points: VillagePoint[];
   distances: number[];
   lengthMM: number;
   local: boolean;
+  streets?: Streets;
 }
-function buildCourse(points: VillagePoint[], key: string, local: boolean): Course {
+export function buildCourse(points: VillagePoint[], key: string, local: boolean, streets?: Streets): Course {
   const distances = points.reduce<number[]>((totals, point, index) => {
     totals.push(index ? totals[index - 1] + distance(points[index - 1], point) * 1000 : 0);
     return totals;
   }, []);
-  return { key, points, distances, lengthMM: Math.floor(distances[distances.length - 1]), local };
+  return { key, points, distances, lengthMM: Math.floor(distances[distances.length - 1]), local, streets };
 }
-export const defaultCourse = buildCourse(route.waypoints.map(([lng, lat]) => ({ lng, lat })), 'kadikoy-v2', false);
+const practicePoints = route.waypoints.map(([lng, lat]) => ({ lng, lat }));
+export const defaultCourse = buildCourse(practicePoints, route.id, false, new Streets(practicePoints[0], route.streets));
 
 export function pointAlong(course: Course, mm: number) {
   const i = course.distances.findIndex(total => total > mm);
@@ -27,9 +32,10 @@ export function pointAlong(course: Course, mm: number) {
   return { point: { lng: a.lng + (b.lng - a.lng) * ratio, lat: a.lat + (b.lat - a.lat) * ratio }, heading: azimuth(a, b) };
 }
 
-export async function neighborhoodCourse(origin: VillagePoint) {
-  const graph = new Streets(origin, await loadStreetLines(origin));
-  const road = graph.nearest(origin, 220);
+export async function neighborhoodCourse(origin: VillagePoint, saved?: Checkpoint) {
+  const bundled = saved && defaultCourse.streets?.nearest(origin, 1, saved.heading);
+  const graph = bundled ? defaultCourse.streets! : new Streets(origin, await loadStreetLines(origin, true));
+  const road = graph.nearest(origin, saved ? 8 : 220, saved?.heading);
   if (!road) return undefined;
   const sample = (heading: number) => {
     const walker = new StreetWalker(graph, road.point, heading);
@@ -50,9 +56,15 @@ export async function neighborhoodCourse(origin: VillagePoint) {
   };
   const forwards = azimuth(road.a, road.b);
   const candidates = [forwards, forwards + Math.PI].map((heading, i) => buildCourse(
-    sample(heading), 'road-v2:' + road.point.lng.toFixed(5) + ':' + road.point.lat.toFixed(5) + ':' + i, true,
+    sample(heading), 'road-v2:' + road.point.lng.toFixed(5) + ':' + road.point.lat.toFixed(5) + ':' + i, true, graph,
   ));
-  return candidates.filter(course => course.lengthMM >= 18000).sort((a, b) => b.lengthMM - a.lengthMM)[0];
+  const viable = candidates.filter(course => course.lengthMM >= 18000);
+  if (saved) {
+    const align = (course: Course) => Math.cos(pointAlong(course, 0).heading - saved.heading);
+    const selected = viable.sort((a,b) => align(b) - align(a))[0];
+    return selected ? { ...selected, resume: saved } : undefined;
+  }
+  return viable.sort((a, b) => b.lengthMM - a.lengthMM)[0];
 }
 
 export function locateNeighborhood(): Promise<VillagePoint | undefined> {

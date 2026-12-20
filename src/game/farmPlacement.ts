@@ -11,6 +11,7 @@ export interface FarmObstacle {
   clearance: number;
   blockBoundary?: boolean;
   street?: boolean;
+  elevated?: boolean;
 }
 
 function touches(a: Rect, b: Rect): boolean {

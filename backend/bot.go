@@ -63,5 +63,5 @@ func (s *service) webhook(c fiber.Ctx) error {
 	return c.SendStatus(200)
 }
 func validStart(raw string) bool {
-	return (strings.HasPrefix(raw, "r_") || strings.HasPrefix(raw, "p_")) && inviteCode.MatchString(raw[2:])
+	return (strings.HasPrefix(raw, "d_") || strings.HasPrefix(raw, "r_") || strings.HasPrefix(raw, "p_")) && inviteCode.MatchString(raw[2:])
 }

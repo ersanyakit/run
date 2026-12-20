@@ -1,141 +1,247 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import type { Drop, Reply, RunState } from './api';
+import type { Character, Checkpoint, Drop, Reply, RunPose, RunState } from './api';
 import type { Course } from './course';
+import { runHaptic } from './sound';
 
 export const jumpDuration = 720;
+const tickInterval = 120;
+const inputInterval = 70;
 
-export function useRunner(token: string, course: Course | undefined, onReward: (drop: Drop) => void, onFinish: () => void) {
+export interface RunUpdate {
+  state: RunState;
+  sampledAt: number;
+  receivedAt: number;
+  live: boolean;
+}
+
+export function useRunner(token: string, course: Course | undefined, character: Character, onReward: (drop: Drop) => void, onFinish: (state: RunState) => void) {
   const [state, setState] = useState<RunState>();
-  const [lane, setLane] = useState(1);
   const [issue, setIssue] = useState('');
-  const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const [ended, setEnded] = useState(false);
   const desiredLane = useRef(1);
   const ending = useRef(false);
   const jumpAt = useRef(-Infinity);
   const jumpQueued = useRef(false);
-  const turnBackQueued = useRef(false);
-  const latest = useRef<{ state: RunState; readAt: number } | undefined>(undefined);
+  const turnQueued = useRef(false);
+  const turnAt = useRef(-Infinity);
+  const latest = useRef<RunUpdate | undefined>(undefined);
+  const checkpoint = useRef<Checkpoint | undefined>(undefined);
+  const pose = useRef<RunPose | undefined>(undefined);
+  const wake = useRef<() => void>(() => {});
+  const restart = useRef<() => void>(() => {});
   const notify = useRef(onReward);
   const finish = useRef(onFinish);
   notify.current = onReward;
   finish.current = onFinish;
 
   const steer = useCallback((target: number) => {
-    if (ending.current) return;
+    if (ending.current || !latest.current?.live) return false;
     const chosen = Math.max(0, Math.min(2, target));
-    if (chosen === desiredLane.current) return;
+    if (chosen === desiredLane.current) return true;
     desiredLane.current = chosen;
-    setLane(chosen);
-    try {
-      const haptic = window.Telegram?.WebApp.HapticFeedback;
-      if (haptic?.selectionChanged) haptic.selectionChanged();
-      else if (haptic) haptic.impactOccurred('light');
-      else navigator.vibrate?.(12);
-    } catch { /* Hardware feedback is optional. */ }
+    wake.current();
+    runHaptic('lane');
+    return true;
   }, []);
 
   const turn = useCallback((direction: number) => steer(desiredLane.current + direction), [steer]);
-
   const jump = useCallback(() => {
-    const now = performance.now();
-    if (ending.current || !latest.current || now - jumpAt.current < jumpDuration) return;
-    jumpAt.current = now;
+    if (ending.current || !latest.current?.live || performance.now() - jumpAt.current < jumpDuration) return;
+    jumpAt.current = performance.now();
     jumpQueued.current = true;
-    try { window.Telegram?.WebApp.HapticFeedback?.impactOccurred('light'); } catch { /* Optional. */ }
+    wake.current();
+    runHaptic('jump');
   }, []);
   const turnBack = useCallback(() => {
-    if (latest.current && !ending.current) turnBackQueued.current = true;
+    const current = latest.current;
+    const now = performance.now();
+    if (!current?.live || current.state.duel || ending.current || current.state.speedMM === 0 || now - turnAt.current < 420) return;
+    turnAt.current = now;
+    turnQueued.current = true;
+    wake.current();
   }, []);
-  function stop() { ending.current = true; }
-  function reconnect() { setConnectionAttempt(value => value + 1); }
+  function stop() {
+    ending.current = true;
+    jumpQueued.current = turnQueued.current = false;
+    if (latest.current) latest.current.live = false;
+    wake.current();
+  }
+
+  const socket = useMemo(() => io({
+      path: '/socket.io/', transports: ['websocket', 'polling'], tryAllTransports: true,
+      auth: { token }, autoConnect: false, reconnectionDelay: 600, reconnectionDelayMax: 4500, timeout: 5000,
+  }), [token]);
+  const [online, setOnline] = useState<number>();
+  const authenticated = useRef(false);
+
+  // One connection spans the menus, lobby and run. A run attaches its own
+  // listeners when the map is ready and detaches them on finish.
+  useEffect(() => {
+    if (!token) return;
+    let revision = 0;
+    socket.on('runner.ready', () => { authenticated.current = true; revision = 0; });
+    socket.on('players.online', (update: { revision: number; count: number }) => {
+      if (update.revision <= revision) return;
+      revision = update.revision;
+      setOnline(update.count);
+    });
+    socket.on('disconnect', () => { authenticated.current = false; setOnline(undefined); });
+    const visibility = () => {
+      if (document.hidden) socket.disconnect();
+      else if (!socket.connected) socket.connect();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    visibility();
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      socket.disconnect();
+      socket.off();
+      authenticated.current = false;
+    };
+  }, [socket, token]);
 
   useEffect(() => {
-    if (!course) return;
+    if (!course) {
+      setState(undefined);
+      setIssue('');
+      setEnded(false);
+      return;
+    }
     setIssue('Connecting…');
+    setEnded(false);
     setState(undefined);
     latest.current = undefined;
+    pose.current = undefined;
     desiredLane.current = 1;
-    setLane(1);
     ending.current = false;
     jumpAt.current = -Infinity;
-    jumpQueued.current = false;
-    turnBackQueued.current = false;
-    const socket = io({
-      path: '/socket.io/', transports: ['websocket', 'polling'], tryAllTransports: true,
-      auth: { token }, reconnectionDelay: 600, reconnectionDelayMax: 4500, timeout: 5000,
-    });
+    turnAt.current = -Infinity;
+    jumpQueued.current = turnQueued.current = false;
+
+    const clientKey = crypto.randomUUID();
     let active = true;
-    let busy = false;
-    let timeouts = 0;
-    const apply = (reply: Reply) => {
-      if (!reply.state) {
-        setIssue(reply.error || 'Unable to connect the run.');
-        if (reply.error) socket.disconnect();
-        if (ending.current) finish.current();
-        return;
+    let ready = false;
+    let waiting = false;
+    let generation = 0;
+    let sentAt = -Infinity;
+    let timer: number | undefined;
+
+    const pause = () => {
+      generation++;
+      ready = waiting = false;
+      window.clearTimeout(timer);
+      jumpQueued.current = turnQueued.current = false;
+      jumpAt.current = -Infinity;
+      if (latest.current) latest.current.live = false;
+    };
+    const reconnect = () => {
+      if (!active || document.hidden) return;
+      pause();
+      setEnded(false);
+      setIssue('Reconnecting…');
+      socket.disconnect().connect();
+    };
+    restart.current = reconnect;
+    const apply = (reply: Reply | undefined, resuming: boolean) => {
+      const info = reply?.state;
+      if (!info) {
+        setIssue(reply?.error || 'Unable to connect the run.');
+        setEnded(true);
+        pause();
+        return false;
       }
-      const info = reply.state;
-      if (latest.current && latest.current.state.reverse !== info.reverse) {
-        desiredLane.current = info.lane;
-        setLane(info.lane);
+      const previous = latest.current?.state;
+      if (resuming || previous?.reverse !== info.reverse) desiredLane.current = info.lane;
+      const receivedAt = performance.now();
+      const sampledAt = receivedAt - Math.min(100, (receivedAt - sentAt) / 2);
+      latest.current = { state: info, sampledAt, receivedAt, live: !ending.current && !info.closed && (!info.duel || info.duel.phase === 'racing') };
+      if (!jumpQueued.current) {
+        jumpAt.current = info.jumpRemainingMS > 0 ? sampledAt - jumpDuration + info.jumpRemainingMS : -Infinity;
       }
-      latest.current = { state: info, readAt: performance.now() };
       setState(info);
       setIssue('');
-      info.claimed.forEach(notify.current);
-      if (info.closed) finish.current();
+      if (!previous || info.sequence > previous.sequence) info.claimed.forEach(notify.current);
+      if (info.closed) {
+        pause();
+        finish.current(info);
+        return false;
+      }
+      return true;
     };
-    socket.on('runner.ready', () => {
-      busy = true;
-      socket.timeout(5000).emit('run.start', { course: course.key, limitMM: course.lengthMM }, (err: Error | null, reply: Reply) => {
-        busy = false;
-        if (!active) return;
-        if (err) { setIssue('Reconnecting…'); socket.disconnect().connect(); return; }
-        if (reply.state && latest.current) {
-          desiredLane.current = reply.state.lane;
-          setLane(reply.state.lane);
-        }
-        apply(reply);
-      });
-    });
-    socket.on('disconnect', reason => {
-      if (active) setIssue(reason === 'io server disconnect' ? 'Run disconnected. Tap Reconnect.' : 'Reconnecting…');
-    });
-    socket.on('connect_error', () => { if (active) setIssue('Connection interrupted. Retrying…'); });
-    const timer = window.setInterval(() => {
-      if (!active || !socket.connected || busy || !latest.current) return;
+    const schedule = () => {
+      if (!active || !socket.connected || !ready || waiting || !latest.current) return;
+      window.clearTimeout(timer);
       const current = latest.current.state;
-      const lastClaim = current.eligible.length > 0;
-      const endingNow = ending.current;
+      const pending = ending.current || jumpQueued.current || turnQueued.current || current.eligible.length > 0 ||
+        (desiredLane.current !== current.lane && current.speedMM > 0);
+      const wait = (pending ? inputInterval : tickInterval) - (performance.now() - sentAt);
+      if (wait > 0) { timer = window.setTimeout(schedule, wait); return; }
+
       const sendingJump = jumpQueued.current;
-      const sendingTurn = turnBackQueued.current;
-      const requestedLane = current.lane + Math.sign(desiredLane.current - current.lane);
-      busy = true;
-      socket.timeout(3000).emit('run.tick', {
-        id: current.id, sequence: current.sequence + 1, lane: requestedLane,
-        jump: sendingJump, turn: sendingTurn, claim: current.eligible, finish: endingNow && !lastClaim,
+      const sendingTurn = turnQueued.current && current.speedMM > 0;
+      jumpQueued.current = turnQueued.current = false;
+      sentAt = performance.now();
+      waiting = true;
+      const request = generation;
+      socket.timeout(1600).emit('run.tick', {
+        id: current.id, sequence: current.sequence + 1,
+        lane: current.lane + Math.sign(desiredLane.current - current.lane),
+        jump: sendingJump, turn: sendingTurn, claim: current.eligible, autoCollect: true,
+        pose: pose.current, checkpoint: course.room ? undefined : checkpoint.current,
+        finish: ending.current && !current.eligible.length,
       }, (err: Error | null, reply: Reply) => {
-        busy = false;
-        if (!active) return;
-        if (err) {
-          timeouts++;
-          if (timeouts >= 2) setIssue('Waiting for the connection…');
-          if (timeouts >= 3) { timeouts = 0; socket.disconnect().connect(); }
-          return;
+        if (!active || request !== generation) return;
+        waiting = false;
+        if (err) { reconnect(); return; }
+        if (reply?.state?.sequence === current.sequence && !ending.current) {
+          jumpQueued.current ||= sendingJump;
+          turnQueued.current ||= sendingTurn;
         }
-        timeouts = 0;
-        if (sendingJump && reply.state && reply.state.sequence > current.sequence) jumpQueued.current = false;
-        if (sendingTurn && reply.state && reply.state.sequence > current.sequence) turnBackQueued.current = false;
-        apply(reply);
+        if (apply(reply, false)) schedule();
       });
-    }, 155);
+    };
+    wake.current = schedule;
+    const start = () => {
+      if (ready || waiting) return;
+      const request = generation;
+      const previous = latest.current?.state;
+      waiting = true;
+      sentAt = performance.now();
+      socket.timeout(5000).emit('run.start', {
+        course: 'streets:' + course.key, limitMM: course.lengthMM, clientKey, character, room: course.room,
+        resume: !previous && !!(course.resume?.id || course.room), id: previous?.id ?? course.resume?.id, sequence: previous?.sequence ?? 0,
+      }, (err: Error | null, reply: Reply) => {
+        if (!active || request !== generation) return;
+        waiting = false;
+        if (err) { reconnect(); return; }
+        ready = apply(reply, !!previous);
+        if (ready) schedule();
+      });
+    };
+    const disconnected = (reason: string) => {
+      if (!active) return;
+      pause();
+      if (document.hidden) return;
+      setIssue(reason === 'io server disconnect' ? 'Run disconnected. Tap Reconnect.' : 'Reconnecting…');
+    };
+    const failed = () => { if (active) setIssue('Connection interrupted. Retrying…'); };
+    socket.on('runner.ready', start);
+    socket.on('disconnect', disconnected);
+    socket.on('connect_error', failed);
+    if (authenticated.current && socket.connected) start();
+    else if (!document.hidden) socket.connect();
+
     return () => {
       active = false;
-      window.clearInterval(timer);
-      socket.disconnect();
+      socket.off('runner.ready', start);
+      socket.off('disconnect', disconnected);
+      socket.off('connect_error', failed);
+      pause();
+      wake.current = restart.current = () => {};
       latest.current = undefined;
     };
-  }, [course, token, connectionAttempt]);
-  return { state, lane, latest, issue, jumpAt, turn, steer, turnBack, jump, stop, reconnect };
+  }, [course, socket, character]);
+
+  return { online, state, latest, pose, checkpoint, issue, ended, jumpAt, turn, steer, turnBack, jump, stop, reconnect: () => restart.current() };
 }

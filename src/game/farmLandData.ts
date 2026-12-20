@@ -1,3 +1,4 @@
+import { connectJunctions } from './streetJunctions';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { FARM_SEARCH_RADIUS_METERS, offsetFarmPoint } from './farmFootprint';
@@ -61,7 +62,8 @@ function fetchTile(url: string, x: number, y: number, zoom: number): Promise<Far
         const street = layerId === 'transportation' && feature.type === 2 && STREETS.has(roadClass)
           && feature.properties.brunnel !== 'tunnel' && feature.properties.access !== 'no'
           && feature.properties.access !== 'private' && feature.properties.foot !== 'no';
-        features.push({ geometry: feature.toGeoJSON(x, y, zoom).geometry, clearance, blockBoundary, street });
+        const elevated = feature.properties.brunnel === 'bridge' || !!Number(feature.properties.layer);
+        features.push({ elevated, geometry: feature.toGeoJSON(x, y, zoom).geometry, clearance, blockBoundary, street });
       }
     }
     return features;
@@ -112,12 +114,14 @@ export async function loadFarmObstacles(origin: MapPoint): Promise<FarmObstacle[
 }
 
 
-export async function loadStreetLines(origin: MapPoint) {
+export async function loadStreetLines(origin: MapPoint, connectGround = false) {
   const tiles = await loadObstacleTiles(origin, 420);
-  return tiles.flatMap(tile => tile.flatMap(({ street, geometry }) => {
-    if (!street) return [];
-    if (geometry.type === 'LineString') return [geometry.coordinates];
-    if (geometry.type === 'MultiLineString') return geometry.coordinates;
-    return [];
-  }));
+  const ground: number[][][] = [], separate: number[][][] = [];
+  for (const { street, geometry, elevated } of tiles.flat()) {
+    if (!street) continue;
+    const lines = connectGround && elevated ? separate : ground;
+    if (geometry.type === 'LineString') lines.push(geometry.coordinates);
+    if (geometry.type === 'MultiLineString') lines.push(...geometry.coordinates);
+  }
+  return connectGround ? connectJunctions(ground).concat(separate) : ground;
 }

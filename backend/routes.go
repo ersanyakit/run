@@ -24,7 +24,7 @@ func playerView(p Player) publicPlayer {
 	return publicPlayer{ID: fmt.Sprint(p.ID), Name: p.Name, Photo: p.Photo, BestMM: p.BestMM, Earned: p.Earned}
 }
 func publicError(err error) string {
-	for _, known := range []error{errAuth, errPacket, errBalance, errRun, errInput} {
+	for _, known := range []error{errAuth, errPacket, errBalance, errRun, errInput, errDuel} {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
@@ -40,6 +40,9 @@ func (s *service) link(code string) string {
 		return "https://t.me/" + s.botName + "/" + s.appName + "?startapp=" + code
 	}
 	return "https://t.me/" + s.botName + "?start=" + code
+}
+func validCharacter(value string) bool {
+	return value == "sumo" || value == "sheikh" || value == "athlete"
 }
 func (s *service) routes(app *fiber.App) {
 	s.sockets(app)
@@ -82,6 +85,19 @@ func (s *service) routes(app *fiber.App) {
 		}
 		c.Locals("player", session.PlayerID)
 		return c.Next()
+	})
+	s.duelRoutes(member)
+	member.Post("/character", func(c fiber.Ctx) error {
+		var input struct {
+			Character string `json:"character"`
+		}
+		if c.Bind().Body(&input) != nil || !validCharacter(input.Character) {
+			return fail(c, 400, errInput)
+		}
+		if err := s.db.Model(&Player{}).Where("id = ?", c.Locals("player").(int64)).Update("character", input.Character).Error; err != nil {
+			return fail(c, 503, err)
+		}
+		return c.JSON(input)
 	})
 	member.Get("/me", func(c fiber.Ctx) error {
 		result, err := s.profile(c.Locals("player").(int64))
@@ -165,7 +181,15 @@ func (s *service) profile(id int64) (fiber.Map, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fiber.Map{"player": playerView(p), "peppers": inventory, "referrals": referrals, "referredPlayers": people, "referralLink": s.link("r_" + p.InviteCode),
+	if p.Checkpoint != nil && p.RunID != "" {
+		var current Run
+		if err := s.db.Select("id", "mm", "reverse", "closed_at", "duel_code", "course_key").First(&current, "id = ? AND player_id = ?", p.RunID, id).Error; err == nil && current.ClosedAt == nil && current.DuelCode == "" && current.openStreets() {
+			p.Checkpoint.ID = current.ID
+			p.Checkpoint.MM = current.MM
+			p.Checkpoint.Reverse = current.Reverse
+		}
+	}
+	return fiber.Map{"character": p.Character, "stats": playerXP(p, time.Now()), "checkpoint": p.Checkpoint, "player": playerView(p), "peppers": inventory, "referrals": referrals, "referredPlayers": people, "referralLink": s.link("r_" + p.InviteCode),
 		"flags": fiber.Map{"runner": true, "pepperPackets": s.packets, "farming": false, "construction": false, "wallet": false}}, nil
 }
 

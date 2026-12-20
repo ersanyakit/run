@@ -128,7 +128,7 @@ export class Streets {
     const target = choices.sort((a,b) => score(b) - score(a))[0];
     if (!target) return;
     const back = node ?? (target === edge.a ? edge.b : edge.a);
-    return { target, back, junction: !!node && choices.length > 1 };
+    return { target, back, junction: node && choices.length > 1 ? choices : undefined };
   }
 
   route(from: Point, goal: Point, maxGap = 5, heading?: number): Point[] | undefined {
@@ -177,6 +177,15 @@ export class StreetWalker {
   turnedBack = false;
   constructor(public streets: Streets, public position: Point, public heading: number) {}
 
+  fork() {
+    const walker = new StreetWalker(this.streets, this.position, this.heading);
+    walker.route = this.route.slice();
+    walker.steering = this.steering;
+    walker.back = this.back;
+    walker.blocked = this.blocked;
+    return walker;
+  }
+
   stop() {
     this.route = [];
     this.steering = undefined;
@@ -184,6 +193,8 @@ export class StreetWalker {
     this.blocked = false;
     this.turnedBack = false;
   }
+
+  get followingRoute() { return this.steering === undefined && this.route.length > 0; }
 
   goTo(goal: Point, maxGap?: number) {
     const path = this.streets.route(this.position, goal, maxGap, this.heading);
@@ -197,7 +208,7 @@ export class StreetWalker {
   // or when the player deliberately changes direction, never during a camera turn.
   advance(
     metres: number, bearing: number, stick?: number, turnAtJunction = false,
-    onPassage?: (from: Point, to: Point) => void, takeTurn?: () => number | undefined,
+    onPassage?: (from: Point, to: Point) => void, takeTurn?: (exits: Point[]) => number | undefined,
   ) {
     this.turnedBack = false;
     if (stick === undefined && this.steering !== undefined) this.stop();
@@ -208,9 +219,9 @@ export class StreetWalker {
     let left = metres;
     while (left > 0) {
       if (!this.route.length && stick !== undefined && !this.blocked) {
-        let next = this.streets.steer(this.position, bearing + stick, this.back, this.heading);
+        let next = this.streets.steer(this.position, (turnAtJunction ? this.heading : bearing) + stick, this.back, this.heading);
         if (next?.junction && takeTurn) {
-          const turn = takeTurn();
+          const turn = takeTurn(next.junction);
           if (turn !== undefined) {
             next = this.streets.steer(this.position, this.heading + turn, this.back, this.heading) ?? next;
           }
