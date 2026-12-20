@@ -1,5 +1,6 @@
+import { runnerFace } from './runnerFace';
 import {
-  DirectionalLight, Group, HemisphereLight, LatheGeometry, MathUtils, Mesh, MeshStandardMaterial,
+  CanvasTexture, Float32BufferAttribute, SRGBColorSpace, DirectionalLight, Group, HemisphereLight, LatheGeometry, MathUtils, Mesh, MeshStandardMaterial,
   OrthographicCamera, Scene, SphereGeometry, Vector2, WebGLRenderer,
 } from 'three';
 
@@ -20,17 +21,19 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
   const camera = new OrthographicCamera(-1.14, 1.14, 1.254, -1.254, .1, 15);
   camera.position.set(0, 2.1, 6);
   camera.lookAt(0, 1.12, 0);
-  const key = new DirectionalLight(0xffefdb, 2.25);
+  const key = new DirectionalLight(0xfff1e0, 2.05);
   key.position.set(-3, 5, 3);
-  const rim = new DirectionalLight(0xffdea0, 3);
+  const rim = new DirectionalLight(0xbbe4ff, 3.55);
   rim.position.set(2, 3, -4);
-  scene.add(new HemisphereLight(0xfffaff, 0xa97893, 1.64), key, rim);
+  scene.add(new HemisphereLight(0xfff9f3, 0x654760, 1.18), key, rim);
 
   const cloth = (color: number, roughness = .72) => new MeshStandardMaterial({ color, roughness });
-  const skin = cloth(max ? 0xdf905c : sumo ? 0xe48b55 : sheikh ? 0xb6744e : bald ? 0xc47e57 : mei ? 0xf1ad82 : leo ? 0xf4aa7e : noor ? 0xb86f49 : mali ? 0xc87b4c : 0x653729), cheek = cloth(sumo ? 0xcd5a3a : sheikh ? 0x984533 : custom ? 0xd4775d : 0x59231e), hair = cloth(max ? 0x090b10 : 0x151425, .45);
+  const skin = cloth(max ? 0xdf905c : sumo ? 0xe48b55 : sheikh ? 0xb6744e : bald ? 0xc47e57 : mei ? 0xf1ad82 : leo ? 0xf4aa7e : noor ? 0xb86f49 : mali ? 0xc87b4c : 0x653729), hair = cloth(max ? 0x090b10 : 0x151425, .45);
   const belt = cloth(0xc60d2f), fold = cloth(0x860824), knot = cloth(0xf22b38);
   const gold = cloth(0xf8aa30, .4), wraps = cloth(0xffefd2);
+  gold.metalness = .42;
   const ball = new SphereGeometry(1, 20, 14);
+  ball.setAttribute('color',new Float32BufferAttribute(new Float32Array(ball.attributes.position.count*3).fill(1),3));
   const group = (parent: Group | Scene, x = 0, y = 0, z = 0) => {
     const joint = new Group();
     joint.position.set(x, y, z);
@@ -46,7 +49,35 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
     return mesh;
   };
   const profile = (parent: Group, material: MeshStandardMaterial, depth: number, rows: number[][]) => {
-    const geometry = new LatheGeometry(rows.map(([y, radius]) => new Vector2(radius, y)), 32);
+    const contour=rows.map(([y,radius])=>new Vector2(radius,y));
+    const dressed=(parent===trunk || parent===hips || parent===skirt) && rows.length>2 && material!==skin;
+    const geometry = new LatheGeometry(contour,dressed ? 64 : 24);
+    if(dressed) {
+      // Shallow pleats follow the garment around the waist, deeper at a loose hem.
+      const vertices=geometry.attributes.position;
+      for(let i=0;i<vertices.count;i++) {
+        const x=vertices.getX(i),y=vertices.getY(i),z=vertices.getZ(i);
+        const angle=Math.atan2(x,z);
+        const amplitude=(noor || sheikh) ? .026 : .012;
+        const fold=1+amplitude*(Math.sin(16*angle+y*4)+.48*Math.sin(24*angle-y*9));
+        vertices.setXYZ(i,x*fold,y,z*fold);
+      }
+      geometry.computeVertexNormals();
+    }
+    // Bake contact shading into the mesh once, keeping mobile rendering
+    // independent of shadow maps or extra lighting passes.
+    const position=geometry.attributes.position;
+    const tint:number[]=[];
+    const lo=rows[0][0],range=rows[rows.length-1][0]-lo;
+    for(let i=0;i<position.count;i++) {
+      const t=(position.getY(i)-lo)/range;
+      const contact=range>.22 ? .69+.31*Math.max(0,Math.sin(Math.PI*t))**.6 : 1;
+      const a=Math.atan2(position.getX(i),position.getZ(i));
+      const shade=contact*(dressed ? .92+.08*Math.cos(16*a+position.getY(i)*4) : 1);
+      tint.push(shade,shade,shade);
+    }
+    geometry.setAttribute('color',new Float32BufferAttribute(tint,3));
+    material.vertexColors=true;
     const mesh = new Mesh(geometry, material);
     mesh.scale.z = depth;
     parent.add(mesh);
@@ -55,7 +86,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
 
   const runner = group(scene);
   if (max) runner.scale.set(.995,1.072,.985);
-  if (bald) runner.scale.set(.85,1.115,.86);
+  if (bald) runner.scale.set(.93,1.115,.92);
   if (mei) runner.scale.set(.88,.985,.92);
   if (leo) runner.scale.set(1.06,1.072,1.04);
   if (mali) runner.scale.set(.92,1.058,.93);
@@ -63,6 +94,11 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
   const pivot = group(runner);
   const hips = group(pivot);
   const trunk = group(hips);
+  const skirt = group(hips);
+  // A longer stride and narrower shoulder line keep the silhouettes distinct
+  // without moving the ground anchor used by the map and collision system.
+  hips.scale.set(sumo ? .87 : .765, 1, sumo ? .88 : .77);
+  trunk.scale.y = sumo ? .925 : .905;
   const ivory = cloth(0xfff9e9), navy = cloth(0x17213a), green = cloth(0x00bc82), lemon = cloth(0xffde15);
   const jersey = cloth(max ? 0x064661 : noor ? 0x111223 : mali ? 0xe11a47 : leo ? 0x176ad4 : mei ? 0xed265c : 0xf35b10);
   const trim = cloth(max ? 0x28f2ce : noor ? 0x564e62 : mali ? 0xffbc42 : leo ? 0xffd353 : mei ? 0x80fff0 : 0xfff0c4);
@@ -70,6 +106,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
   const tie = group(hips, 0, .085, .415);
   if (sumo) {
     // The belt moves with the pelvis, independently of the upper body's twist.
+    oval(hips,skin,0,.179,0,.444,.207,.354);
     oval(hips, fold, 0, .04, 0, .461, .238, .387);
     profile(hips, belt, .84, [[-.05, .421], [0, .481], [.13, .495], [.154, .452]]);
     profile(hips, knot, .84, [[.051, .487], [.09, .5], [.107, .49]]);
@@ -89,24 +126,27 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
     // Embed the chest volumes in the torso so they bend with the upper body.
     const chestDetail = cloth(0xb86a46);
     for (const side of [-1, 1]) {
-      oval(trunk, skin, side * .219, .566, -.345, .245, .151, .121).rotation.z = side * .15;
-      oval(trunk, chestDetail, side * .254, .526, -.457, .032, .025, .013);
+      oval(trunk, skin, side * .211, .566, -.299, .244, .151, .139).rotation.z = side * .15;
+      oval(trunk, chestDetail, side * .254, .526, -.427, .03, .021, .011);
     }
   } else if (sheikh) {
     // Gold piping around a navy bisht over the white thobe.
     profile(trunk, navy, .86, [[-.35,.45],[-.16,.43],[.3,.33],[.66,.399],[.766,.31],[.83,.15]]);
-    profile(trunk, gold, .87, [[-.35,.455],[-.302,.45]]);
-    profile(trunk, gold, .87, [[.663,.4],[.705,.368]]);
-    oval(trunk, ivory, 0,.23,-.214,.215,.62,.162);
+    profile(trunk, gold, .89, [[-.35,.472],[-.302,.47]]);
+    profile(trunk, gold, .9, [[.663,.417],[.705,.386]]);
+    const lining=new Mesh(new LatheGeometry([[-.35,.459],[-.16,.447],[.3,.35],[.66,.417],[.766,.337],[.83,.169]].map(([y,r])=>new Vector2(r,y)),18,Math.PI-.43,.86),ivory);
+    lining.geometry.setAttribute('color',new Float32BufferAttribute(new Float32Array(lining.geometry.attributes.position.count*3).fill(1),3));
+    lining.scale.z=.885;
+    trunk.add(lining);
     for (const side of [-1,1]) {
-      oval(trunk, gold,side*.172,.244,-.288,.035,.58,.038).rotation.z=-side*.058;
+      oval(trunk, gold,side*.172,.224,-.288,.035,.53,.038).rotation.z=-side*.058;
       oval(trunk, gold,side*.275,.2,.22,.019,.534,.025).rotation.z=side*.085;
     }
-    oval(hips, ivory,0,-.25,0,.365,.26,.327);
+    oval(hips, ivory,0,-.21,0,.325,.19,.265);
   } else if (noor) {
     // Overlapping skirt and jacket keep the outfit closed during a deep skid.
-    profile(hips,jersey,.98,[[-.556,.466],[-.45,.44],[.08,.337],[.2,.324]]);
-    profile(hips,trim,.985,[[-.535,.465],[-.514,.464]]);
+    profile(skirt,jersey,.98,[[-.556,.466],[-.45,.44],[.08,.337],[.2,.324]]);
+    profile(skirt,trim,.985,[[-.535,.465],[-.514,.464]]);
     profile(trunk,jersey,.91,[[-.09,.363],[.29,.319],[.63,.37],[.79,.228],[.84,.163]]);
     for(const side of [-1,1]) {
       oval(trunk,trim,side*.226,.25,.221,.021,.303,.023).rotation.z=side*.18;
@@ -128,14 +168,8 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
     const chest=max ? .369 : leo ? .406 : mei ? .296 : .312;
     const hip=leo ? .385 : mei ? .295 : .252;
     profile(trunk,jersey,.88,[[0,hip],[.23,waist],[.39,waist+.018],[.59,chest],[.68,chest],[.76,.242],[.81,.138]]);
-    profile(trunk,trim,.9,[[.583,chest],[.639,chest]]);
+    profile(trunk,trim,.91,[[.583,chest+.011],[.639,chest+.011]]);
     profile(trunk,navy,.91,[[.526,chest-.014],[.563,chest]]);
-    if (max) {
-      for(const side of [-1,1]) {
-        oval(trunk,trim,.065*side,.414,.257,.035,.146,.018).rotation.z=side*.55;
-        oval(trunk,ivory,.049*side,.345,.244,.016,.098,.016).rotation.z=side*.55;
-      }
-    }
     oval(hips,navy,0,0,0,hip+.012,.18,hip*.88);
     profile(hips,trim,.91,[[.019,hip+.014],[.069,hip+.011]]);
     oval(trunk,skin,0,.808,0,.133,.152,.138);
@@ -153,18 +187,48 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
       oval(trunk,lemon,side*.245,.38,0,.049,.36,.16).rotation.z=-side*.12;
     }
   }
-  const head = group(trunk, 0, .982, -.015);
-  oval(head, skin, 0, -.018, 0, .305, .302, .278);
-  oval(head, skin, 0, -.09, -.073, .297, .2, .242);
+  let fabric:CanvasTexture|undefined;
+  if(!sumo && !noor && !sheikh && !mali) {
+    // A curved, printed race bib follows the back through twists and slides.
+    const panel=document.createElement('canvas');
+    panel.width=256; panel.height=224;
+    const ink=panel.getContext('2d')!;
+    ink.fillStyle='#101928';
+    ink.fillRect(0,0,256,224);
+    ink.fillStyle='#'+(custom ? trim : lemon).color.getHexString();
+    ink.fillRect(0,0,256,48);
+    ink.fillStyle='#111728';
+    ink.textAlign='center';
+    ink.font='900 36px sans-serif';
+    ink.fillText('CHILI RUN',128,38);
+    ink.fillStyle='#fff7df';
+    ink.font='italic 900 168px sans-serif';
+    ink.fillText(max ? '09' : leo ? '06' : bald ? '04' : mei ? '05' : '03',122,198);
+    fabric=new CanvasTexture(panel);
+    fabric.colorSpace=SRGBColorSpace;
+    const kit=cloth(0xffffff);
+    kit.map=fabric;
+    const chest=max ? .369 : leo ? .406 : mei ? .296 : bald ? .312 : .343;
+    const waist=leo ? .394 : mei ? .212 : bald || max ? .247 : .26;
+    const patch=new LatheGeometry([new Vector2(waist+.045,.29),new Vector2(chest+.016,.56)],16,-.525,1.05);
+    const bib=new Mesh(patch,kit);
+    bib.scale.z=bald || max || leo || mei ? .91 : .85;
+    trunk.add(bib);
+  }
+  const head = group(trunk, 0, sumo ? 1.004 : 1.031, -.026);
+  profile(trunk,skin,.9,[[.71,.147],[.805,.112],[.937,.103],[1,.12]]);
+  const soft=mei || noor || mali;
+  head.add(runnerFace(character));
+  oval(head,skin,0,.024,.031,.254,.302,.238);
   if (sumo) {
     oval(head, hair, 0, .11, .046, .322, .256, .302);
     oval(head, hair, 0, .025, .124, .287, .223, .208);
-    oval(head, hair, 0, .156, -.098, .278, .132, .178);
+    oval(head, hair, 0, .218, -.076, .268, .104, .152);
     oval(head, hair, 0, .347, .068, .101, .125, .096);
     oval(head, gold, 0, .379, .056, .111, .038, .1);
     oval(head, hair, 0, .45, -.006, .188, .092, .15);
   } else if (sheikh) {
-    oval(head,hair,0,-.19,-.08,.285,.18,.228);
+    oval(head,hair,0,-.18,-.048,.242,.158,.172);
     oval(head,ivory,0,.148,.03,.352,.254,.326);
     oval(head,ivory,0,-.103,.234,.388,.485,.163);
     for (const side of [-1,1]) {
@@ -174,9 +238,9 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
     profile(head,gold,1,[[.218,.365],[.235,.37]]);
   } else if (noor) {
     // Frame the face with a dark folded scarf and a shoulder-length drape.
-    oval(head,jersey,0,.044,.072,.357,.361,.347);
+    oval(head,jersey,0,.044,.093,.357,.361,.347);
     oval(head,hair,0,-.174,.175,.372,.365,.241);
-    oval(head,jersey,0,-.382,-.038,.386,.137,.369);
+    oval(head,jersey,0,-.415,-.038,.386,.114,.369);
     for(const side of [-1,1]) {
       oval(head,jersey,side*.259,-.107,-.088,.107,.307,.171).rotation.z=side*.1;
       oval(head,hair,side*.147,.213,-.142,.181,.091,.106).rotation.z=side*.19;
@@ -213,8 +277,8 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
     }
     oval(head,hair,0,-.248,-.16,.162,.067,.111);
   } else if (bald) {
-    head.scale.set(.91,1.04,.93);
-    oval(head,skin,0,.081,.018,.298,.29,.268);
+    head.scale.set(1.14,.92,1.02);
+    oval(head,skin,0,.081,.051,.258,.258,.224);
     oval(head,hair,0,-.235,-.188,.132,.071,.096);
   } else if (mei) {
     head.scale.set(1,.97,1);
@@ -246,7 +310,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
     }
     for (let i=0;i<5;i++) oval(head,i%2 ? gold : flax,(i-2)*.095,.259,-.14,.095,.13,.158).rotation.z=-.52;
   } else {
-    head.scale.setScalar(.88);
+    head.scale.set(1.06,.96,1);
     oval(head,hair,0,.145,.059,.32,.265,.289);
     for (let i=0;i<14;i++) {
       const angle=i*Math.PI/7;
@@ -254,45 +318,63 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
     }
     profile(head,lemon,1,[[.069,.321],[.118,.335],[.157,.318]]);
   }
-  oval(head, skin, 0, -.067, -.306, .055, .044, .042);
-  const mouth = oval(head, fold, 0, -.155, -.303, .057, .012, .012);
-  for (const side of [-1, 1]) {
-    if (!noor) oval(head, skin, side * .29, -.036, .005, .064, .085, .05);
-    oval(head, hair, side * .11, .047, -.26, .09, .023, .026).rotation.z = side * .31;
-    if (mei || mali || noor) {
-      oval(head,hair,side*.112,-.013,-.282,.055,.021,.018).rotation.z=side*.2;
-      oval(head,ivory,side*.105,-.007,-.302,.009,.01,.007);
-    } else oval(head, hair, side * .11, -.014, -.279, .022, .033, .014);
-    oval(head, cheek, side * .19, -.092, -.256, .05, .024, .016);
+  head.scale.x*=1.1;
+  head.scale.multiplyScalar(sumo ? .79 : sheikh || noor ? .725 : .684);
+  if (!noor) for(const side of [-1,1]) {
+    oval(head,skin,side*.26,-.038,.001,.044,.071,.046).rotation.z=side*.19;
   }
 
+  const leg=sumo ? .392 : .469;
+  const armLength=sumo ? .35 : .406;
+  const sleeve=sheikh ? navy : noor ? jersey : skin;
+  const shorts=sumo || mali ? skin : sheikh ? ivory : noor ? jersey : navy;
+  const stripe=sheikh ? gold : sumo ? wraps : custom ? trim : lemon;
   const limbs = [-1, 1].map(side => {
-    const arm = group(trunk, side * (max ? .354 : sumo ? .452 : sheikh ? .37 : leo ? .385 : custom ? .302 : .327), .617, .01);
-    const girth=max ? .694 : sheikh ? .9 : noor ? .84 : leo ? .76 : custom ? .55 : .625;
-    if (!sumo) arm.scale.set(girth,1,girth);
-    oval(arm, sheikh ? navy : noor ? jersey : skin, 0, -.123, 0, .168, .273, .171);
-    const elbow = group(arm, 0, -.326);
-    oval(elbow, sheikh ? navy : noor ? jersey : skin, 0, -.094, 0, .14, .217, .15);
-    oval(elbow, sheikh ? gold : noor ? trim : sumo ? wraps : lemon, 0, -.238, 0, .129, .075, .131);
-    oval(elbow, skin, 0, -.354, 0, .126, .142, .135);
-    oval(elbow, skin, -side * .091, -.331, -.075, .062, .079, .061);
-    const thigh = group(hips, side * (sumo ? .237 : leo ? .189 : .151));
-    if (!sumo) thigh.scale.set(leo ? .873 : .7,1,leo ? .873 : .7);
-    oval(thigh, sumo || mali ? skin : sheikh ? ivory : noor ? jersey : navy, 0, -.167, 0, .198, .273, .205);
-    const knee = group(thigh, 0, -.35);
-    oval(knee, sheikh ? ivory : noor ? jersey : mei ? navy : skin, 0, -.107, 0, .145, .212, .152);
-    oval(knee, noor ? hair : wraps, 0, -.287, 0, .118, .096, .113);
-    const ankle = group(knee, 0, -.35);
-    oval(ankle, sumo ? skin : sheikh ? hair : custom ? jersey : lemon, 0, -.014, -.065, .135, .091, .203);
-    if (!sumo) oval(ankle,sheikh ? gold : custom ? trim : green,0,-.076,-.065,.141,.042,.212);
-    return { side, arm, elbow, thigh, knee, ankle };
+    const arm=group(trunk,side*(max ? .354 : sumo ? .452 : sheikh ? .37 : leo ? .385 : custom ? .302 : .327),.639,.01);
+    const girth=sumo ? 1.16 : sheikh ? 1.06 : noor ? .92 : leo ? .94 : soft ? .62 : bald ? .69 : .82;
+    arm.scale.set(girth,1,girth);
+    // Deltoid, biceps, elbow and wrist taper into one another through the swing.
+    profile(arm,sleeve,1.04,[[-armLength-.046,0],[-armLength,.094],[-.286,.111],[-.197,.135],[-.108,.141],[-.035,.156],[.04,.145],[.106,.096],[.132,0]]);
+    if(!sumo && !sheikh && !noor && !mali && character!=='athlete') {
+      profile(arm,jersey,1.1,[[-.141,.153],[-.08,.167],[.015,.17],[.085,.135],[.127,.076],[.143,0]]);
+      profile(arm,trim,1.11,[[-.147,.154],[-.122,.162]]);
+    }
+    const elbow=group(arm,0,-armLength);
+    profile(elbow,sleeve,1.08,[[-.36,.062],[-.278,.078],[-.16,.103],[-.093,.124],[-.031,.117],[.04,.085],[.08,0]]);
+    profile(elbow,stripe,1.08,[[-.333,.078],[-.309,.086],[-.269,.088]]);
+    oval(elbow,skin,0,-.395,-.007,.098,.109,.11);
+    oval(elbow,skin,-side*.069,-.387,-.075,.054,.064,.051);
+    const thigh=group(hips,side*(sumo ? .227 : leo ? .175 : .137));
+    const build=sumo ? 1.26 : leo ? 1.08 : bald ? .77 : soft ? .84 : .91;
+    thigh.scale.set(build,1,build);
+    const lower=sheikh ? ivory : noor ? jersey : mei ? navy : skin;
+    profile(thigh,lower,1.13,[[-leg-.054,0],[-leg,.098],[-leg+.083,.109],[-.243,.139],[-.119,.156],[.008,.135],[.063,0]]);
+    if(!sumo && !mali) {
+      profile(thigh,shorts,1.16,[[-.307,.138],[-.22,.158],[-.112,.169],[.013,.158],[.086,.093]]);
+      if(!noor && !sheikh) profile(thigh,stripe,1.17,[[-.307,.14],[-.283,.147]]);
+    }
+    const knee=group(thigh,0,-leg);
+    profile(knee,lower,1.09,[[-leg,.068],[-leg+.111,.074],[-.241,.098],[-.16,.118],[-.095,.111],[0,.097],[.062,.063],[.078,0]]);
+    profile(knee,noor ? hair : wraps,1.1,[[-leg,.08],[-leg+.085,.084],[-leg+.15,.096]]);
+    const ankle=group(knee,0,-leg);
+    const shoe=sheikh ? hair : custom ? jersey : green;
+    if(sumo) {
+      oval(ankle,skin,0,-.018,-.072,.117,.078,.198);
+    } else {
+      oval(ankle,shoe,0,-.019,-.074,.121,.084,.204);
+      oval(ankle,shoe,0,.014,.009,.113,.09,.121);
+      oval(ankle,ivory,0,-.072,-.077,.127,.031,.215);
+      oval(ankle,stripe,0,-.094,-.071,.123,.019,.203);
+      oval(ankle,stripe,0,.006,.12,.068,.049,.013);
+    }
+    return {side,arm,elbow,thigh,knee,ankle};
   });
 
   let run = 0, lean = 0, twist = 0, headRoll = 0;
   return {
     draw(dt: number, heading: number, speed: number, { phase, air, turnRate, slide, impact, lateral, compression, spin = 0, reach = 0 }: Pose) {
       const alarm = chase?.surprise ?? 0;
-      mouth.scale.y=.012+alarm*.049;
+
       const cycle = phase * Math.PI * 2;
       run = MathUtils.damp(run, speed > .5 ? 1 : 0, 15, dt);
       // The ends of the curls lag the head. Stride is distance-based.
@@ -305,30 +387,34 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
       }
       const gait = run * (1 - air) * (1 - slide);
       pivot.rotation.y = -spin;
+      // Preserve the feet anchor while making room for the raised hand.
+      pivot.scale.setScalar((bald ? .946 : max || leo ? .973 : 1) * (1-.096*reach));
       const yaw = heading + hips.rotation.y;
       hips.rotation.y -= Math.atan2(Math.sin(yaw), Math.cos(yaw)) * (1 - Math.exp(-dt * 23));
-      const bank = MathUtils.clamp(turnRate * .042 + lateral * .34 + heading * .11, -.34, .34);
+      const bank = MathUtils.clamp(turnRate * .042 + lateral * .34 + Math.sin(heading) * .11 * run, -.34, .34);
       lean = MathUtils.damp(lean, bank, 17, dt);
       headRoll = MathUtils.damp(headRoll, lean, 12, dt);
       twist = MathUtils.damp(twist, .17 * Math.cos(cycle) * gait, 32, dt);
       const weight = sumo ? 1.12 : 1;
-      const bob = -.042 * Math.sin(2 * cycle) * gait;
-      hips.position.y = .747 + bob - .47 * slide - .076 * impact - .07 * weight * compression;
+      const bob = -.044 * Math.cos(2 * cycle) * gait;
+      hips.position.y = 2*leg + .075 + bob - (2*leg-.294) * slide - .076 * impact - .07 * weight * compression;
       hips.position.x = .03 * Math.sin(cycle) * gait + .055 * lean;
       // Rotate into a one-heel skid, with the trailing leg tucked underneath.
       // The camera looks towards -Z, so a forward pitch is negative.
       trunk.rotation.set(-.14 * run - .98 * slide - .18 * compression + .29 * impact,
         twist + .38 * slide + .81 * alarm, -.054 * Math.sin(cycle) * gait - lean - .15 * slide);
-      head.rotation.set(.105 * run + .65 * slide + .11 * compression, -twist * .76 + 1.26 * alarm,
+      head.rotation.set(.115 + .045 * run + .65 * slide + .11 * compression, -twist * .76 + 1.26 * alarm,
         headRoll * .64 + .09 * slide);
+      skirt.scale.y=1-.53*slide;
+      skirt.rotation.x=.46*slide;
       tie.rotation.x = -.26 + .24 * Math.sin(2 * cycle) * gait - air * .5 + .7 * slide;
       for (const { side, arm, elbow, thigh, knee, ankle } of limbs) {
         const swing = side * Math.cos(cycle), lift = Math.max(0, -side * Math.sin(cycle));
         const trail = side === 1;
         // Counter-swing the arms, then sweep one palm down to brace the slide.
-        arm.rotation.z = side * (.32 + .95 * air + (trail ? .06 : .42) * slide + .55 * impact + 1.14 * alarm);
-        arm.rotation.x = -.31 - .78 * swing * gait - air * (.42 + .25 * side) + (trail ? .30 : -.34) * slide;
-        elbow.rotation.x = .58 + .77 * run - .19 * swing * gait - (trail ? .85 : 1.03) * slide;
+        arm.rotation.z = side * ((sumo ? .26 : .175) + .95 * air + (trail ? .06 : .42) * slide + .55 * impact + 1.14 * alarm);
+        arm.rotation.x = -.19 - run*.2 - .86 * swing * gait - air * (.42 + .25 * side) + (trail ? .30 : -.34) * slide;
+        elbow.rotation.x = .49 + .91 * run - .19 * swing * gait - (trail ? .85 : 1.03) * slide;
         // Raise one hand clear of the head and keep the other arm out for
         // balance. Both arms blend back to the running pose before contact.
         if (reach > 0) {
@@ -338,9 +424,9 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
         }
         // Solve the two-link chain from each heel target. The planted heel
         // travels backwards while the opposite knee drives forward.
-        const z = -.31 * swing * gait - side * .22 * air + (trail ? .29 : -.62) * slide;
-        const down = hips.position.y - .106 - .33 * lift * gait - (.32 + .12 * side) * air;
-        const bend = Math.acos(Math.min(1, Math.hypot(z, down) / .7));
+        const z = -.91 * leg * swing * gait - side * .22 * air + (trail ? .29 : -.62) * slide;
+        const down = hips.position.y - .106 - leg * .97 * lift * gait - (.32 + .12 * side) * air;
+        const bend = Math.acos(Math.min(1, Math.hypot(z, down) / (2*leg)));
         thigh.rotation.z = side * .25 * slide;
         thigh.rotation.x = Math.atan2(-z, down) + bend;
         knee.rotation.x = -2 * bend;
@@ -350,6 +436,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
       renderer.render(scene, camera);
     },
     dispose(releaseContext = false) {
+      fabric?.dispose();
       scene.traverse(node => {
         if (node instanceof Mesh) {
           node.geometry.dispose();

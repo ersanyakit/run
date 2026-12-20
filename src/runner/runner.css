@@ -232,9 +232,9 @@
 .telegram-run-note { z-index: 5; }
 .telegram-stop:disabled { opacity:.55; }
 
-/* Runner portraits use the front-facing idle frame of the in-game atlas. */
+/* Use the same face atlas as the 3D models. */
 .runner-portrait { display:grid; place-items:center; flex:none; width:100%; aspect-ratio:1; border-radius:50%; overflow:hidden; background-color:#55402c; box-shadow:inset 0 0 0 1px #dca764; }
-.runner-portrait > span { display:block; width:86%; aspect-ratio:10/11; background-size:1400% 500%; background-position:92.307692% 100%; }
+.runner-portrait > span { display:block; width:100%; aspect-ratio:1; background:url(./portraits.webp) no-repeat; background-size:300% 300%; }
 .runner-wheel .farm-wheel-seed-choice { width:19%; height:19%; padding:0; overflow:hidden; }
 .runner-wheel .farm-wheel-seed-choice .runner-portrait { width:92%; }
 .runner-wheel .farm-wheel-seed-choice[aria-pressed=true]::after {
@@ -460,10 +460,21 @@
 .runner-objects { z-index:2; }
 
 .telegram-shell:has(.game-lobby) {
+  height:min(100dvh,var(--tg-viewport-height,100dvh));
+  min-height:0;
   background:
     linear-gradient(180deg,#030b1ac7,transparent 22%,transparent 54%,#081621 96%) center top / 100% 100dvh no-repeat,
     url('../../backend/cardart/jungle-trail.jpg') 70% top / auto max(100dvh,680px) no-repeat,
     #081621;
+}
+/* Reserve the actual nav height including Telegram safe areas before
+   sizing the stage. Keep the rest of the app's scrolling pages unchanged. */
+.telegram-shell:has(.game-lobby) .telegram-content {
+  height:100%; display:flex; flex-direction:column; padding-bottom:0;
+}
+.telegram-shell:has(.game-lobby) .telegram-nav {
+  position:relative; left:auto; transform:none; flex:none; align-self:center;
+  width:calc(100% + max(14px,var(--right)) + max(14px,var(--left)));
 }
 .telegram-shell:has(.game-lobby) .telegram-header { position:relative; z-index:1; }
 .telegram-shell:has(.game-lobby) .telegram-brand {
@@ -475,7 +486,8 @@
   display:grid;
   grid-template-areas:"stats" "runner" "actions";
   gap:8px;
-  min-height:calc(100dvh - var(--top) - var(--bottom) - 135px);
+  flex:1; min-height:0;
+  grid-template-rows:auto minmax(0,1fr) auto;
   padding:0 0 14px;
   align-content:space-between;
   background:none;
@@ -488,8 +500,8 @@
 .lobby-stats .run-medal { margin-left:-2px; width:clamp(24px,8vw,38px); flex:none; }
 .lobby-stats .run-counter > span { display:grid; min-width:0; color:#d6eaff; font-weight:700; font-size:10px; line-height:1; }
 .lobby-stats .run-counter strong { margin-top:3px; font-size:clamp(12px,4vw,18px); overflow:hidden; text-overflow:ellipsis; }
-.home-runner { grid-area:runner; isolation:isolate; position:relative; }
-.home-runner-stage { position:relative; height:clamp(154px,calc(100dvh - 350px),473px); touch-action:pan-y; user-select:none; }
+.home-runner { display:grid; grid-template-rows:minmax(0,1fr) auto; min-height:0; grid-area:runner; isolation:isolate; position:relative; }
+.home-runner-stage { position:relative; min-height:0; max-height:480px; align-self:end; height:100%; touch-action:pan-y; user-select:none; }
 .home-runner-platform {
   position:absolute; left:18%; right:18%; bottom:-3%; height:23%;
   border:2px solid color-mix(in srgb,var(--runner-accent) 76%,transparent);
@@ -523,7 +535,7 @@
   border-radius:11px; background:linear-gradient(#24536be8,#10283ce8); font-size:12px; font-weight:850;
 }
 .home-runner-arrow {
-  position:absolute; top:48%; display:grid; place-items:center;
+  position:absolute; grid-row:1; top:50%; transform:translateY(-50%); z-index:1; display:grid; place-items:center;
   width:46px; height:46px; padding:0; border-radius:50%; background:linear-gradient(#225d74f7,#0d253599);
 }
 .home-runner-prev { left:0; }
@@ -534,7 +546,7 @@
 }
 .home-runner-name { display:grid; justify-items:center; gap:2px; color:white; text-shadow:0 2px 1px #07111b,0 3px 9px #000; }
 .home-runner-name strong {
-  font-size:clamp(28px,9vw,48px); line-height:1.04; font-weight:950; font-style:italic;
+  font-size:clamp(21px,6.6vw,38px); line-height:1.04; font-weight:950; font-style:italic;
   color:#fff2cb; -webkit-text-stroke:.45px #352343;
 }
 .home-runner-name small {
@@ -556,13 +568,28 @@
 }
 .lobby-actions button:active,.home-runner button:active { translate:0 2px; }
 .game-lobby button:focus-visible { outline:2px solid #b2fff0; outline-offset:2px; }
-@media (max-height:500px) and (min-width:620px) {
+@media (max-height:660px) {
+  .telegram-shell:has(.game-lobby) .telegram-header { padding-block:6px 13px; }
+  .telegram-shell:has(.game-lobby) .runner-online { top:calc(var(--top) + 34px); }
+  .home-runner-info { min-height:46px; }
+  .telegram-home.game-lobby { gap:5px; padding-bottom:10px; }
+  .home-roster { font-size:0; gap:0; padding-inline:12px; }
+  .lobby-actions button { min-height:46px; }
+  .telegram-shell:has(.game-lobby) .telegram-nav button { padding:2px; }
+}
+@media (max-height:500px) and (min-width:520px) {
   .telegram-shell:has(.game-lobby) .telegram-content { width:min(100%,750px); }
   .telegram-home.game-lobby {
-    grid-template-columns:1.25fr 1fr; grid-template-areas:"runner stats" "runner actions"; align-content:center;
+    grid-template-rows:1fr 1fr; grid-template-columns:1.25fr 1fr; grid-template-areas:"runner stats" "runner actions"; align-content:center;
     min-height:0; gap:14px; align-items:center;
   }
-  .home-runner-stage { height:155px; }
+  .home-runner { align-self:stretch; }
+  .home-roster { right:48px; top:0; }
+  .home-runner-info { display:flex; align-items:center; justify-content:center; gap:6px; }
+  .home-runner-name strong { font-size:19px; }
+  .home-runner-equip { font-size:12px; padding:0 6px; }
+  .lobby-actions .lobby-play { font-size:15px; padding-inline:4px; }
+  .lobby-actions { align-self:center; }
   .lobby-stats .run-counter { height:33px; padding-inline:4px; }
   .lobby-stats .run-counter strong { font-size:14px; }
   .lobby-actions button { min-height:47px; font-size:16px; }

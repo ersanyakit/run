@@ -583,7 +583,7 @@ export default function TelegramRunner() {
         <p className="telegram-kicker">ChiliRun</p>
         <h1>Ready to run?</h1>
         <p role="status">{status}</p>
-        <a className="telegram-primary" href="https://t.me/chilirun_bot?start=run"><Send size={17} /> Open in Telegram</a>
+        <a className="telegram-primary" href="https://t.me/chilirun_bot?startapp=run"><Send size={17} /> Open in Telegram</a>
         <button className="telegram-plain" onClick={() => void signIn()}>Try again</button>
       </section>}
 

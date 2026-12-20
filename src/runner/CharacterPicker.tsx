@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Grid2X2, X } from 'lucide-react';
 import { FarmWheelChoice, FarmWheelDialog, FarmWheelFrame } from '../components/FarmSelectionWheel';
-import { sprites, names } from './characters';
+import { names } from './characters';
 import type { Character } from './api';
 import { runHaptic } from './sound';
 import { LobbyRunner } from './LobbyRunner';
@@ -9,7 +9,8 @@ import { LobbyRunner } from './LobbyRunner';
 const choices = Object.keys(names) as Character[];
 
 function Portrait({ character }: { character: Character }) {
-  return <span className="runner-portrait" aria-hidden><span style={{ backgroundImage: `url("${sprites[character]}")` }} /></span>;
+  const index=choices.indexOf(character);
+  return <span className="runner-portrait" aria-hidden><span style={{ backgroundPosition: `${index%3*50}% ${Math.floor(index/3)*50}%` }} /></span>;
 }
 
 const renders = import.meta.glob<string>('../../backend/cardart/runners/*.webp', {

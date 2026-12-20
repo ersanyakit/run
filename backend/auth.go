@@ -32,6 +32,20 @@ type telegramUser struct {
 	Photo string `json:"photo_url"`
 }
 
+// Match the database character limit without rejecting a verified session
+// because the display name contains multi-byte characters.
+func (user telegramUser) displayName() string {
+	name := strings.TrimSpace(strings.ReplaceAll(user.First+" "+user.Last, "\x00", ""))
+	if name == "" {
+		return "Runner"
+	}
+	chars := []rune(name)
+	if len(chars) > 160 {
+		return strings.TrimSpace(string(chars[:160]))
+	}
+	return name
+}
+
 func mac(key []byte, text string) []byte {
 	h := hmac.New(sha256.New, key)
 	h.Write([]byte(text))
@@ -70,7 +84,7 @@ func telegramLogin(raw, botToken string, now time.Time) (telegramUser, string, s
 	if err != nil || timestamp < now.Add(-10*time.Minute).Unix() || timestamp > now.Add(30*time.Second).Unix() {
 		return user, "", "", errAuth
 	}
-	if json.Unmarshal([]byte(args.Get("user")), &user) != nil || user.ID <= 0 || len(user.First)+len(user.Last) > 160 {
+	if json.Unmarshal([]byte(args.Get("user")), &user) != nil || user.ID <= 0 {
 		return user, "", "", errAuth
 	}
 	image, err := url.Parse(user.Photo)
@@ -120,7 +134,7 @@ func (s *service) login(raw, previousToken, invite string) (string, int64, strin
 	token := randomID(32)
 	notice := ""
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		profile := Player{ID: user.ID, Name: strings.TrimSpace(user.First + " " + user.Last), Photo: user.Photo, InviteCode: randomID(12)}
+		profile := Player{ID: user.ID, Name: user.displayName(), Photo: user.Photo, InviteCode: randomID(12)}
 		insert := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(&profile)
 		if insert.Error != nil {
 			return insert.Error
