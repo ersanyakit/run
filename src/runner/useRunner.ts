@@ -9,6 +9,9 @@ import { jumpDuration, defaultSlideDuration, bufferDelay, motion } from './motio
 
 const tickInterval = 120;
 const inputInterval = 70;
+const tickReplyTimeout = 2000;
+const startReplyTimeout = 5000;
+const reconnectNoticeDelay = 1200;
 
 export interface RunUpdate {
   state: RunState;
@@ -21,6 +24,7 @@ export interface RunUpdate {
 export function useRunner(token: string, course: Course | undefined, character: Character, onReward: (drop: Drop) => void, onFinish: (state: RunState) => void, opening?: Scene) {
   const [state, setState] = useState<RunState>();
   const [issue, setIssue] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const [ended, setEnded] = useState(false);
   const desiredLane = useRef(1);
   const ending = useRef(false);
@@ -97,7 +101,7 @@ export function useRunner(token: string, course: Course | undefined, character: 
 
   const socket = useMemo(() => io({
       path: '/socket.io/', transports: ['websocket', 'polling'], tryAllTransports: true,
-      auth: { token }, autoConnect: false, reconnectionDelay: 600, reconnectionDelayMax: 4500, timeout: 5000,
+      auth: { token, fireHunters: true }, autoConnect: false, reconnectionDelay: 600, reconnectionDelayMax: 4500, timeout: 5000,
   }), [token]);
   const [online, setOnline] = useState<{ count: number; revision: number }>();
   const [challenge, setChallenge] = useState<Challenge>();
@@ -124,13 +128,17 @@ export function useRunner(token: string, course: Course | undefined, character: 
     });
     socket.on('disconnect', () => { authenticated.current = false; setOnline(undefined); });
     const visibility = () => {
-      if (document.hidden) socket.disconnect();
-      else if (!socket.connected) socket.connect();
+      if (document.hidden || !navigator.onLine) socket.disconnect();
+      else if (!socket.connected && !socket.active) socket.connect();
     };
     document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('online', visibility);
+    window.addEventListener('offline', visibility);
     visibility();
     return () => {
       document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('online', visibility);
+      window.removeEventListener('offline', visibility);
       socket.disconnect();
       socket.off();
       authenticated.current = false;
@@ -141,10 +149,12 @@ export function useRunner(token: string, course: Course | undefined, character: 
     if (!course) {
       setState(undefined);
       setIssue('');
+      setSyncing(false);
       setEnded(false);
       return;
     }
-    setIssue('Connecting…');
+    setIssue(navigator.onLine ? 'Connecting…' : 'You are offline. Your run is paused.');
+    setSyncing(false);
     setEnded(false);
     setState(undefined);
     latest.current = undefined;
@@ -164,6 +174,21 @@ export function useRunner(token: string, course: Course | undefined, character: 
     let sentAt = -Infinity;
     let nextCallMM: number | undefined;
     let timer: number | undefined;
+    let notice: number | undefined;
+
+    const clearNotice = () => {
+      window.clearTimeout(notice);
+      notice = undefined;
+    };
+    const showReconnectNotice = () => {
+      if (notice !== undefined || document.hidden) return;
+      notice = window.setTimeout(() => {
+        notice = undefined;
+        if (active && !ready && !document.hidden) {
+          setIssue(navigator.onLine ? 'Reconnecting…' : 'You are offline. Your run is paused.');
+        }
+      }, reconnectNoticeDelay);
+    };
 
     const pause = () => {
       clearBuffer();
@@ -178,12 +203,44 @@ export function useRunner(token: string, course: Course | undefined, character: 
     const reconnect = () => {
       if (!active || document.hidden) return;
       pause();
+      setSyncing(false);
       setEnded(false);
-      setIssue('Reconnecting…');
-      socket.disconnect().connect();
+      showReconnectNotice();
+      if (!navigator.onLine) return;
+      if (socket.connected) socket.disconnect();
+      if (!socket.active) socket.connect();
     };
     restart.current = reconnect;
+
+    function requestRun(event: 'run.start' | 'run.tick', payload: object, timeout: number, onReply: (reply?: Reply) => void) {
+      const request = generation;
+      waiting = true;
+      const send = (retried: boolean) => {
+        sentAt = performance.now();
+        socket.timeout(timeout).emit(event, payload, (err: Error | null, reply: Reply) => {
+          if (!active || request !== generation) return;
+          if (err) {
+            // A missing acknowledgement does not mean that the transport
+            // is down. Retry the same sequence so a committed tick is safe.
+            if (!retried && socket.connected && navigator.onLine && !document.hidden) {
+              setSyncing(true);
+              send(true);
+            } else {
+              waiting = false;
+              reconnect();
+            }
+            return;
+          }
+          waiting = false;
+          setSyncing(false);
+          onReply(reply);
+        });
+      };
+      send(false);
+    }
+
     const apply = (reply: Reply | undefined, resuming: boolean) => {
+      clearNotice();
       const info = reply?.state;
       if (!info) {
         setIssue(reply?.error || 'Unable to connect the run.');
@@ -249,19 +306,13 @@ export function useRunner(token: string, course: Course | undefined, character: 
       const sendingTurn = turnQueued.current && current.speedMM > 0;
       actionQueued.current = undefined;
       turnQueued.current = false;
-      sentAt = performance.now();
-      waiting = true;
-      const request = generation;
-      socket.timeout(1600).emit('run.tick', {
+      requestRun('run.tick', {
         id: current.id, sequence: current.sequence + 1,
         lane: current.lane + Math.sign(desiredLane.current - current.lane),
         jump: action === 'jump', slide: action === 'slide', turn: sendingTurn, claim: current.eligible, autoCollect: true,
         pose: pose.current, checkpoint: course.room ? undefined : checkpoint.current,
         finish: ending.current && !current.eligible.length,
-      }, (err: Error | null, reply: Reply) => {
-        if (!active || request !== generation) return;
-        waiting = false;
-        if (err) { reconnect(); return; }
+      }, tickReplyTimeout, reply => {
         const ack = reply?.state;
         // The previous action may have reached the server a tick later than
         // its local animation. Retry only until the predicted buffer expires.
@@ -282,17 +333,11 @@ export function useRunner(token: string, course: Course | undefined, character: 
     wake.current = schedule;
     const start = () => {
       if (ready || waiting) return;
-      const request = generation;
       const previous = latest.current?.state;
-      waiting = true;
-      sentAt = performance.now();
-      socket.timeout(5000).emit('run.start', {
+      requestRun('run.start', {
         course: 'streets:' + course.key, limitMM: course.lengthMM, clientKey, character, room: course.room,
         resume: !previous && !!(course.resume?.id || course.room), id: previous?.id ?? course.resume?.id, sequence: previous?.sequence ?? 0,
-      }, (err: Error | null, reply: Reply) => {
-        if (!active || request !== generation) return;
-        waiting = false;
-        if (err) { reconnect(); return; }
+      }, startReplyTimeout, reply => {
         ready = apply(reply, !!previous);
         if (ready) schedule();
       });
@@ -300,18 +345,23 @@ export function useRunner(token: string, course: Course | undefined, character: 
     const disconnected = (reason: string) => {
       if (!active) return;
       pause();
+      setSyncing(false);
       if (document.hidden) return;
-      setIssue(reason === 'io server disconnect' ? 'Run disconnected. Tap Reconnect.' : 'Reconnecting…');
+      if (reason === 'io server disconnect') {
+        clearNotice();
+        setIssue('Run disconnected. Tap Reconnect.');
+      } else showReconnectNotice();
     };
-    const failed = () => { if (active) setIssue('Connection interrupted. Retrying…'); };
+    const failed = () => { if (active) showReconnectNotice(); };
     socket.on('runner.ready', start);
     socket.on('disconnect', disconnected);
     socket.on('connect_error', failed);
     if (authenticated.current && socket.connected) start();
-    else if (!document.hidden) socket.connect();
+    else if (!document.hidden && navigator.onLine && !socket.active) socket.connect();
 
     return () => {
       active = false;
+      clearNotice();
       socket.off('runner.ready', start);
       socket.off('disconnect', disconnected);
       socket.off('connect_error', failed);
@@ -321,5 +371,5 @@ export function useRunner(token: string, course: Course | undefined, character: 
     };
   }, [course, socket, character, clearBuffer, opening]);
 
-  return { online, challenge, dismissChallenge, state, latest, pose, checkpoint, issue, ended, jumpAt, slideAt, desiredLane, turn, steer, turnBack, jump, slide, stop, reconnect: () => restart.current() };
+  return { online, challenge, dismissChallenge, state, latest, pose, checkpoint, issue, syncing, ended, jumpAt, slideAt, desiredLane, turn, steer, turnBack, jump, slide, stop, reconnect: () => restart.current() };
 }

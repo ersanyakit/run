@@ -1,3 +1,5 @@
+import jetURL from './hunters/jet.webp';
+import { FireBreath, fireBreath } from './FireBreath';
 import { LavaHydra } from './LavaHydra';
 import { Weather } from './weather';
 import { sceneAt, scenes, type newSceneCycle } from './scenes';
@@ -12,8 +14,8 @@ import { EXPLORER_ZOOM, walkStep } from '../game/walking';
 import { angleDelta, distance, Streets } from '../game/streets';
 import { loadStreetLines } from '../game/farmLandData';
 import { RoadLayer, flatProjection, type Ground } from './RoadLayer';
-import { FollowCamera, jumpDuration, defaultSlideDuration, compression, jumpLift, moveLane, slideBlend, swipeAction } from './motion';
-import { HunterPack } from './hunter';
+import { FollowCamera, jumpDuration, defaultSlideDuration, compression, jumpLift, jumpTrick, moveLane, moveRunDistance, runSampleTimeoutMS, slideBlend, swipeAction } from './motion';
+import { HunterPack, isFireHunter } from './hunter';
 import { Chase } from './chase';
 import { CatchEffect } from './CatchEffect';
 import { JungleLayer } from './JungleLayer';
@@ -22,7 +24,7 @@ import { StreetScene } from '../components/StreetScene';
 import { pointAlong, type Course } from './course';
 import { TurnGuideLayer } from './TurnGuideLayer';
 import { RunnerPath, type RunSteering } from './runnerPath';
-import { NearbyRunners, drawRunnerSprite } from './nearbyRunners';
+import { NearbyRunners, drawRunnerSprite, preloadJumpPoses } from './nearbyRunners';
 import { playRunSound, runHaptic, runSound } from './sound';
 import type { RunUpdate } from './useRunner';
 import type { Character, Checkpoint, Drop, RunPose } from './api';
@@ -163,6 +165,8 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
     const markerEl = player.current!;
     const chase = course.room ? undefined : new Chase();
     let capture: CatchEffect | undefined;
+    const jet = new Image();
+    if (chase) jet.src=jetURL;
     const hunter = chase && new HunterPack();
     if (hunter) markerEl.append(hunter.root);
     markerEl.dataset.fallback = 'true';
@@ -177,7 +181,10 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
     markerEl.append(body);
     const nearbyRunners = world && new NearbyRunners(world);
     let actor: Awaited<ReturnType<typeof import('./sumoModel').createRunner>> | undefined;
-    const fallback = () => { markerEl.dataset.fallback = 'true'; };
+    const fallback = () => {
+      markerEl.dataset.fallback = 'true';
+      preloadJumpPoses();
+    };
     canvas.addEventListener('webglcontextlost', fallback);
     void import('./sumoModel').then(module => active ? module.createRunner(canvas, character, chase) : undefined)
       .then(model => {
@@ -216,6 +223,7 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
       return {x:center.x, y:center.y, spacing:Math.max(10,Math.min(width*.23,Math.hypot(right.x-center.x,right.y-center.y)))};
     };
     let hydra: LavaHydra | undefined;
+    let flames: FireBreath | undefined;
     let weather: Weather | undefined;
     let nextSearch = 0;
     const entryMM = course.resume?.mm ?? 0;
@@ -234,7 +242,7 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
         cycle?.remember(next);
         setScene(next);
       }
-      const live = !!update?.live && now - update.receivedAt < 480 && !document.hidden;
+      const live = !!update?.live && now - update.receivedAt < runSampleTimeoutMS && !document.hidden;
       const speed = live && info ? info.speedMM / 1000 : 0;
       const previousHeading = path.heading;
       let moved = 0;
@@ -246,10 +254,11 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
           path.reverse();
           guide.clear();
           steering.cancel();
-          renderedMM = before = info.mm;
-        } else if (!wasLive) renderedMM = info.mm;
-        const predicted = info.mm + Math.min(160, Math.max(0, now - update.sampledAt)) * speed;
-        renderedMM += Math.max(0, predicted - renderedMM) * (1 - Math.exp(-dt * 16));
+          renderedMM = before = Math.max(renderedMM, info.mm);
+        }
+        const raceLimit = course.room ? 400_000 : info.limitMM;
+        const distance = moveRunDistance(renderedMM, info.mm, info.speedMM, (now - update.sampledAt) / 1000, dt);
+        renderedMM = Math.max(renderedMM, Math.min(raceLimit, distance));
         moved = path.advance(Math.max(0, renderedMM - before) / 1000,
           course.room ? undefined : steering.direction(now), () => steering.consume(now));
       }
@@ -343,22 +352,36 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
       nearbyRunners?.draw(live && mapped ? info?.nearby ?? [] : [], pose.current, bearing, dt);
       const lift = Math.min(jumpHeight,height*.195)*air;
       const fallbackSprite = !actor || markerEl.dataset.fallback === 'true';
+      let fireHunter = false;
+      let burning = false;
       if (chase && info?.hunter && live) {
         chase.step(info,dt,width,screen.x,height-screen.y,reduced);
-        hydra?.draw(Math.max(0,renderedMM-entryMM),now,width,height,reduced,screen.x,screen.y,chase,update.hydra);
-        const leader = update.hydra && hydra?.presence ? 'hydra' : info.hunter;
+        const hydraLeads = !!hydra && update.hydra;
+        fireHunter = hydraLeads || isFireHunter(info.hunter);
+        const distance = Math.max(0,renderedMM-entryMM);
+        const breath = fireHunter ? fireBreath(distance, chase.catchAge, reduced) : undefined;
+        hydra?.draw(distance,now,width,height,reduced,screen.x,screen.y,chase,hydraLeads,hydraLeads ? breath?.strength ?? 0 : 0);
+        const leader = hydraLeads && hydra?.presence ? 'hydra' : info.hunter;
         if (markerEl.dataset.hunter !== leader) markerEl.dataset.hunter = leader;
+        const fade = hydra?.presence ?? 0;
         if (hunter) {
-          const fade = hydra?.presence ?? 0;
-          const opacity = fade===0 ? '' : String(1-fade);
+          const opacity=fade===0 ? '' : String(1-fade);
           if (hunter.root.style.opacity!==opacity) hunter.root.style.opacity=opacity;
-          if (fade<1) hunter.draw(chase,info.id,dt,width,screen.x,height-screen.y,speed,reduced);
         }
-      }
+        const mouth = fade < 1 ? hunter?.draw(chase,info.id,dt,width,screen.x,height-screen.y,speed,reduced,breath?.strength ?? 0) : undefined;
+        const from = hydraLeads ? hydra?.mouth : mouth && {x:screen.x+mouth.x, y:screen.y+mouth.y};
+        if (breath && from && breath.strength > .02) {
+          flames ??= new FireBreath(surface.parentElement!,jet);
+          const target = { x:screen.x, y:screen.y-lift-57 };
+          if (flames.draw(width,height,from,target,breath,now,reduced)) runSound('fire',leader);
+          burning = breath.hit;
+        } else flames?.hide();
+      } else flames?.hide();
+      markerEl.toggleAttribute('data-burning', burning);
       const crouch = fallbackSprite ? .49*slide : 0;
       const stretch = airborne ? .048*Math.sin(Math.PI*air) : 0;
       const skid = fallbackSprite ? `rotate(${-17*slide}deg) skewX(${12*slide}deg)` : '';
-      const swallowed = live ? chase?.swallowed ?? 0 : 0;
+      const swallowed = live && !fireHunter ? chase?.swallowed ?? 0 : 0;
       const visible = 1-swallowed;
       body.style.transform = `translateY(${-58*swallowed}px) scale(${visible}) translateY(${-lift}px) ${skid} scale(${1+.07*bounce-stretch*.5},${1-.08*bounce-crouch+stretch})`;
       markerEl.style.setProperty('--jump-lift', String(air));
@@ -378,15 +401,16 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
       const lateral = Math.max(-1, Math.min(1, (currentLane-lastLane)/(dt*9)));
       const look = .3*lateral;
       const facing = angleDelta(heading + look - bearing);
+      const trick = airborne ? jumpTrick(elapsed) : undefined;
       if (actor && markerEl.dataset.fallback !== 'true') {
         const turnRate = angleDelta(heading - previousHeading) / dt;
-        actor.draw(dt, facing, moved > 0 ? speed : 0, { phase: stride, air, turnRate, slide:poseSlide, impact, lateral, compression:bounce });
+        actor.draw(dt, facing, moved > 0 ? speed : 0, { phase: stride, air, turnRate, slide:poseSlide, impact, lateral, compression:bounce, spin:trick?.spin, reach:trick?.reach });
       } else {
-        drawRunnerSprite(sprite, facing, stride, moved > 0, air);
+        drawRunnerSprite(sprite, facing + (trick?.spin ?? 0), stride, moved > 0, air, character);
       }
-      if (live && chase && chase.catchTime>=0) {
+      if (live && chase && chase.catchTime>=0 && !fireHunter) {
         capture ??= new CatchEffect(surface.parentElement!);
-        capture.draw(chase,width,height,screen.x,screen.y,fallbackSprite ? undefined : canvas,markerEl.dataset.hunter==='hydra');
+        capture.draw(chase,width,height,screen.x,screen.y,fallbackSprite ? undefined : canvas);
       } else if (capture) {
         capture.dispose();
         capture=undefined;
@@ -413,6 +437,7 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
       hunter?.root.remove();
       capture?.dispose();
       hydra?.dispose();
+      flames?.dispose();
       weather?.dispose();
       nearbyRunners?.clear();
       canvas.removeEventListener('webglcontextlost', fallback);

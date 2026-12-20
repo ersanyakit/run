@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fireBreath } from './FireBreath';
 import { hydraTrail, newSceneCycle, sceneAt, sceneLengthMM } from './scenes';
 import { foliage } from './forestMeshes';
 
@@ -45,5 +46,19 @@ test('solo entries rotate across reloads and skip the scene last played', () => 
     const next = newSceneCycle('second-player');
     assert.notEqual(next.opening,cycle.opening);
     assert.notEqual(next.opening,after);
+  }
+});
+
+test('warning breath aims across the road and a confirmed fire attack reaches its target', () => {
+  assert.equal(fireBreath(0, -1, false).strength, 0);
+  assert.equal(fireBreath(17_000, -1, false).reach, 1);
+  assert.equal(fireBreath(17_000, -1, false).hit, false);
+  assert.equal(fireBreath(17_000, .11, false).hit, false);
+  for (const reduced of [false, true]) {
+    const lethal = fireBreath(30_000, .5, reduced);
+    assert.equal(lethal.reach, 1);
+    assert.equal(lethal.hit, true);
+    assert.ok(lethal.strength > .9);
+    assert.ok(fireBreath(30_000, 1.09, reduced).strength < .01);
   }
 });

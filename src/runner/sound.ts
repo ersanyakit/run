@@ -3,7 +3,7 @@ import huntersURL from './audio/hunters.mp3';
 import { pickupStrike } from './gamelan';
 import musicURL from './audio/gamelan-loop.mp3';
 
-type Sound = 'pursuit' | 'start' | 'step' | 'jump' | 'land' | 'pepper' | 'pickup' | 'hit' | 'slide' | 'catch' | 'finish';
+type Sound = 'pursuit' | 'start' | 'step' | 'jump' | 'land' | 'pepper' | 'pickup' | 'hit' | 'slide' | 'fire' | 'catch' | 'finish';
 const musicVolume = .39;
 let context: AudioContext | undefined;
 let master: GainNode | undefined;
@@ -17,7 +17,7 @@ let voiceDelay = 500;
 let currentVoice: AudioBufferSourceNode | undefined;
 let bed: GainNode | undefined;
 type Pursuer = Hunter | 'hydra';
-const voiceIndex: Record<Pursuer, number> = { wolf:0, bear:1, lion:2, dinosaur:3, reaper:4, hydra:3 };
+const voiceIndex: Record<Pursuer, number> = { wolf:0, bear:1, lion:2, dinosaur:3, reaper:4, dragon:3, snake:2, hydra:3 };
 let musicLoad: Promise<void> | undefined;
 let musicWanted = false;
 let inactive = false;
@@ -79,7 +79,14 @@ function prepareRunAudio() {
   }).finally(() => { if (ctx === context) musicLoad = undefined; });
 }
 
+const attackLayers = new Set<AudioScheduledSourceNode>();
+function stopLayers() {
+  for(const layer of attackLayers) layer.stop();
+  attackLayers.clear();
+}
+
 function stopVoice() {
+  stopLayers();
   window.clearTimeout(voiceRetry);
   voiceRetry=undefined;
   if (currentVoice) {
@@ -281,11 +288,69 @@ export function playRunSound(sound: Sound, hunter?: Pursuer) {
   });
 }
 
+// Shape a breath from turbulent air and a pulsing throat. Sibilants sit
+// above the music on phone speakers, the second Hydra voice enters late.
+function monsterBreath(ctx:AudioContext, bus:GainNode, hunter:Pursuer, jet:boolean) {
+  const snake=hunter==='snake', hydra=hunter==='hydra';
+  const now=ctx.currentTime;
+  const duration=jet ? .94 : 1.42;
+  const layer=(source:AudioScheduledSourceNode, channel:AudioNode, delay:number, level:number) => {
+    const start=now+delay;
+    const envelope=ctx.createGain();
+    envelope.gain.setValueAtTime(0,start);
+    envelope.gain.linearRampToValueAtTime(level,start+(jet ? .065 : .19));
+    envelope.gain.linearRampToValueAtTime(level*.62,start+duration*.57);
+    envelope.gain.exponentialRampToValueAtTime(.001,start+duration);
+    channel.connect(envelope).connect(bus);
+    attackLayers.add(source);
+    source.onended=()=>attackLayers.delete(source);
+    source.start(start);
+    source.stop(start+duration);
+  };
+  const wind=ctx.createBufferSource();
+  wind.buffer=footstepNoise(ctx);
+  wind.loop=true;
+  wind.playbackRate.value=.84+Math.random()*.28;
+  const filter=ctx.createBiquadFilter();
+  filter.type='bandpass';
+  filter.Q.value=snake ? 1.5 : .72;
+  filter.frequency.setValueAtTime(snake ? 2100 : 330,now);
+  filter.frequency.exponentialRampToValueAtTime(snake ? 5400 : jet ? 1760 : 790,now+.18);
+  filter.frequency.exponentialRampToValueAtTime(snake ? 1350 : 180,now+duration);
+  wind.connect(filter);
+  layer(wind,filter,0,jet ? .5 : snake ? .37 : .21);
+  for(let i=0;i<(hydra ? 3 : 1);i++) {
+    const delay=i*.114,start=now+delay;
+    const throat=ctx.createOscillator(), resonance=ctx.createBiquadFilter();
+    throat.type='sawtooth';
+    const pitch=(snake ? 104 : hydra ? [61,81,48][i] : 52)*(1+Math.random()*.09);
+    throat.frequency.setValueAtTime(pitch,start);
+    throat.frequency.exponentialRampToValueAtTime(pitch*1.66,start+.13);
+    throat.frequency.exponentialRampToValueAtTime(pitch*.65,start+duration);
+    const flutter=ctx.createOscillator(), depth=ctx.createGain();
+    flutter.frequency.value=snake ? 43 : 19+i*6;
+    depth.gain.value=pitch*.32;
+    flutter.connect(depth).connect(throat.frequency);
+    flutter.start(start);
+    flutter.stop(start+duration);
+    resonance.type='lowpass';
+    resonance.Q.value=6;
+    resonance.frequency.setValueAtTime(snake ? 1150 : 480+i*110,start);
+    resonance.frequency.exponentialRampToValueAtTime(145,start+duration);
+    throat.connect(resonance);
+    layer(throat,resonance,delay,snake ? .072 : hydra ? .087 : .17);
+  }
+}
+
 export function runSound(sound: Sound, hunter?: Pursuer) {
   const ctx = context;
   const output=bed;
   if (!audible() || !ctx || !master || !output || ctx.state !== 'running') return;
   const now = ctx.currentTime;
+  if (sound === 'fire') {
+    if (hunter) monsterBreath(ctx,master,hunter,true);
+    return;
+  }
   if (hunter && (sound==='pursuit' || sound==='hit' || sound==='catch')) {
     const distant=sound==='pursuit', caught=sound==='catch';
     const start=now+.015;
@@ -302,10 +367,14 @@ export function runSound(sound: Sound, hunter?: Pursuer) {
     envelope.gain.linearRampToValueAtTime(caught ? .86 : distant ? .54 : .74,start+.035);
     envelope.gain.setTargetAtTime(0,start+duration-.32,.077);
     envelope.connect(master);
-    if (voices) {
+    if(hunter==='snake' || hunter==='dragon' || hunter==='hydra') {
+      monsterBreath(ctx,envelope,hunter,false);
+    }
+    if (voices && hunter!=='snake') {
       source.buffer=voices;
-      source.playbackRate.value=(hunter==='hydra' ? .72 : caught ? .91 : distant ? 1.03 : .98)+Math.random()*.045;
+      source.playbackRate.value=(hunter==='hydra' ? .72 : hunter==='dragon' ? .81 : caught ? .91 : distant ? 1.03 : .98)+Math.random()*.045;
       if (hunter==='hydra') source.playbackRate.linearRampToValueAtTime(.94,start+.74);
+      if (hunter==='dragon') source.playbackRate.exponentialRampToValueAtTime(.57,start+1.2);
       source.connect(envelope);
       source.start(start,voiceIndex[hunter]*2.4);
     } else {
@@ -313,7 +382,7 @@ export function runSound(sound: Sound, hunter?: Pursuer) {
       prepareRunAudio();
       const filter=ctx.createBiquadFilter();
       filter.type='bandpass';
-      filter.frequency.setValueAtTime([720,285,430,360,960][voiceIndex[hunter]],start);
+      filter.frequency.setValueAtTime(hunter==='snake' ? 4100 : [720,285,430,360,960][voiceIndex[hunter]],start);
       filter.frequency.exponentialRampToValueAtTime(154,start+duration);
       source.loop=true;
       source.buffer=footstepNoise(ctx);
@@ -321,7 +390,7 @@ export function runSound(sound: Sound, hunter?: Pursuer) {
       source.start(start);
     }
     source.stop(start+duration);
-    if (caught) {
+    if (caught && hunter !== 'hydra' && hunter !== 'dragon' && hunter !== 'snake') {
       const cut = hunter==='reaper';
       const attack=ctx.createBufferSource(), sweep=ctx.createBiquadFilter(), gain=ctx.createGain();
       attack.buffer=footstepNoise(ctx);

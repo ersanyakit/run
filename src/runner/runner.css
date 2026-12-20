@@ -804,3 +804,5 @@
 .incoming-join { background:#ffd183; color:#302013; padding:3px 6px; }
 .incoming-join:disabled { opacity:.5; cursor:default; }
 .incoming-dismiss { display:grid; place-items:center; width:27px; }
+.hunter-fire { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:54; }
+.runner-player[data-burning] .telegram-runner-body { filter:brightness(1.22) drop-shadow(0 0 9px #ff892b); }

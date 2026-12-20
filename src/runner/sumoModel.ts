@@ -6,7 +6,7 @@ import {
 import type { Chase } from './chase';
 import type { Character } from './api';
 
-interface Pose { slide: number; lateral: number; compression: number; impact: number; phase: number; air: number; turnRate: number }
+interface Pose { slide: number; lateral: number; compression: number; impact: number; spin?: number; reach?: number; phase: number; air: number; turnRate: number }
 
 export function createRunner(canvas: HTMLCanvasElement, character: Character, chase?: Chase) {
   const sumo = character === 'sumo', sheikh = character === 'sheikh';
@@ -60,7 +60,8 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
   if (leo) runner.scale.set(1.06,1.072,1.04);
   if (mali) runner.scale.set(.92,1.058,.93);
   if (noor) runner.scale.set(.93,1.015,.93);
-  const hips = group(runner);
+  const pivot = group(runner);
+  const hips = group(pivot);
   const trunk = group(hips);
   const ivory = cloth(0xfff9e9), navy = cloth(0x17213a), green = cloth(0x00bc82), lemon = cloth(0xffde15);
   const jersey = cloth(max ? 0x064661 : noor ? 0x111223 : mali ? 0xe11a47 : leo ? 0x176ad4 : mei ? 0xed265c : 0xf35b10);
@@ -289,7 +290,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
 
   let run = 0, lean = 0, twist = 0, headRoll = 0;
   return {
-    draw(dt: number, heading: number, speed: number, { phase, air, turnRate, slide, impact, lateral, compression }: Pose) {
+    draw(dt: number, heading: number, speed: number, { phase, air, turnRate, slide, impact, lateral, compression, spin = 0, reach = 0 }: Pose) {
       const alarm = chase?.surprise ?? 0;
       mouth.scale.y=.012+alarm*.049;
       const cycle = phase * Math.PI * 2;
@@ -303,6 +304,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
         lock.rotation.y=.26*wind*Math.sin(wave+.75)-.38*lateral;
       }
       const gait = run * (1 - air) * (1 - slide);
+      pivot.rotation.y = -spin;
       const yaw = heading + hips.rotation.y;
       hips.rotation.y -= Math.atan2(Math.sin(yaw), Math.cos(yaw)) * (1 - Math.exp(-dt * 23));
       const bank = MathUtils.clamp(turnRate * .042 + lateral * .34 + heading * .11, -.34, .34);
@@ -327,6 +329,13 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
         arm.rotation.z = side * (.32 + .95 * air + (trail ? .06 : .42) * slide + .55 * impact + 1.14 * alarm);
         arm.rotation.x = -.31 - .78 * swing * gait - air * (.42 + .25 * side) + (trail ? .30 : -.34) * slide;
         elbow.rotation.x = .58 + .77 * run - .19 * swing * gait - (trail ? .85 : 1.03) * slide;
+        // Raise one hand clear of the head and keep the other arm out for
+        // balance. Both arms blend back to the running pose before contact.
+        if (reach > 0) {
+          arm.rotation.z = side * MathUtils.lerp(Math.abs(arm.rotation.z), trail ? Math.PI - .38 : .85, reach);
+          arm.rotation.x = MathUtils.lerp(arm.rotation.x, trail ? -.28 : -.42, reach);
+          elbow.rotation.x = MathUtils.lerp(elbow.rotation.x, trail ? .24 : .71, reach);
+        }
         // Solve the two-link chain from each heel target. The planted heel
         // travels backwards while the opposite knee drives forward.
         const z = -.31 * swing * gait - side * .22 * air + (trail ? .29 : -.62) * slide;

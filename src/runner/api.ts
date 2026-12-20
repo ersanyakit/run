@@ -37,7 +37,7 @@ export interface Drop {
   number: number; at: number; lane: number; high: boolean; variety: PepperVariety }
 export interface RunPose { lng: number; lat: number; heading: number; air: number; slide?: number }
 export interface NearbyRunner extends RunPose { character: Character; id: string; running: boolean }
-export type Hunter = 'wolf' | 'bear' | 'lion' | 'dinosaur' | 'reaper';
+export type Hunter = 'wolf' | 'bear' | 'lion' | 'dinosaur' | 'reaper' | 'dragon' | 'snake';
 export interface RunState {
   sharedKM?: number;
   shareUntilMM?: number;

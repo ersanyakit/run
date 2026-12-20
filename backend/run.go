@@ -597,7 +597,7 @@ func (s *service) sockets(app *fiber.App) {
 		if err == nil && !state.Closed {
 			s.presence.register(session.PlayerID, event.SocketUUID, time.Now())
 		}
-		socketReply(event, state, err)
+		socketReply(event, state.forFireClient(event.Kws.GetAttribute("fireHunters") == true), err)
 	})
 	socketio.On("run.tick", func(event *socketio.EventPayload) {
 		session, ok := sessionFor(event)
@@ -614,7 +614,7 @@ func (s *service) sockets(app *fiber.App) {
 		if err == nil {
 			state.Nearby = s.presence.nearby(session.PlayerID, event.SocketUUID, input.Pose, state, time.Now())
 		}
-		socketReply(event, state, err)
+		socketReply(event, state.forFireClient(event.Kws.GetAttribute("fireHunters") == true), err)
 	})
 	guard := func(c fiber.Ctx) error {
 		origin := c.Get("Origin")
@@ -636,7 +636,8 @@ func (s *service) sockets(app *fiber.App) {
 	})
 	handler := socketio.New(func(socket *socketio.Websocket) {
 		var auth struct {
-			Token string `json:"token"`
+			Token       string `json:"token"`
+			FireHunters bool   `json:"fireHunters"`
 		}
 		if json.Unmarshal(socket.HandshakeAuth(), &auth) != nil {
 			socket.Close()
@@ -648,6 +649,7 @@ func (s *service) sockets(app *fiber.App) {
 			return
 		}
 		socket.SetAttribute("session", session)
+		socket.SetAttribute("fireHunters", auth.FireHunters)
 		socket.EmitArgs("runner.ready")
 		key := socket.GetUUID()
 		sendChallenge := func(invitation duelChallenge) {

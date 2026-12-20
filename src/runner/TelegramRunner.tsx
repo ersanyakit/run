@@ -647,8 +647,8 @@ export default function TelegramRunner() {
             : <>{profile.checkpoint && <button onClick={() => void startRun()}>Retry</button>}
               <button type="button" onClick={useDefaultCourse}>Run in Kadıköy now</button></>}</div>
         </div>}
-        <div className="telegram-run-note" role="status" data-tutorial={canControl && !stopping && !runner.issue}>
-          {stopping ? 'Saving your run…' : runner.issue || controlsNote || (canControl ? 'Swipe ↑ jump · ↓ slide · ← → steer' : course ? 'Preparing streets…' : courseNote)}
+        <div className="telegram-run-note" role="status" data-tutorial={canControl && !stopping && !runner.syncing}>
+          {stopping ? 'Saving your run…' : runner.issue || (runner.syncing ? 'Syncing your run…' : controlsNote) || (canControl ? 'Swipe ↑ jump · ↓ slide · ← → steer' : course ? 'Preparing streets…' : courseNote)}
         </div>
         <RunJoystick disabled={!canControl} steering={steering} steer={steer} jump={jump} turnBack={room ? slide : turnBack} duel={!!room} />
       </section>}

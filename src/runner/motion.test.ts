@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FollowCamera, bufferDelay, compression, defaultSlideDuration, jumpDuration, jumpLift, moveLane, slideBlend, swipeAction } from './motion';
+import { FollowCamera, bufferDelay, compression, defaultSlideDuration, jumpDuration, jumpLift, jumpTrick, moveLane, moveRunDistance, slideBlend, swipeAction } from './motion';
 
 test('one swipe resolves by its dominant axis, with a dead zone for street taps', () => {
   assert.equal(swipeAction(14, -13), undefined);
@@ -88,4 +88,53 @@ test('upward swipe cancels a slide immediately, never an existing jump', () => {
     assert.equal(bufferDelay(ms, -Infinity, 0, 660, 'jump'), 0);
   }
   assert.equal(bufferDelay(225, 0, -Infinity, 660, 'jump'), undefined);
+});
+
+test('forward pace is continuous across uneven acknowledgements and mobile refresh rates', () => {
+  const speed = 12000;
+  const packets = [0, .11, .22, .41, .51, .62, .82, .91, 1.1, 1.27, 1.41, 1.53, 1.71, 1.8, 1.99];
+  for (const hz of [30, 60, 90, 120]) {
+    let distance = 0;
+    let packet = 0;
+    for (let frame = 1; frame <= 2 * hz; frame++) {
+      const now = frame / hz;
+      if (packet + 1 < packets.length && packets[packet + 1] <= now) packet++;
+      const sampledAt = packets[packet];
+      const next = moveRunDistance(distance, speed * sampledAt, speed, now - sampledAt, 1 / hz);
+      assert.ok(Math.abs(next - distance - speed / hz) < .01, `pace changed at ${hz} Hz, ${now}s`);
+      distance = next;
+    }
+    assert.ok(Math.abs(distance - 2 * speed) < .01);
+  }
+});
+
+test('late corrections never reverse or teleport, and a missing feed comes to a stop', () => {
+  const speed = 8900;
+  const dt = 1 / 60;
+  let distance = 400;
+  for (let frame = 1; frame <= 60; frame++) {
+    const next = moveRunDistance(distance, 0, speed, frame * dt, dt);
+    assert.ok(next >= distance);
+    assert.ok(next - distance <= speed * dt * 1.25);
+    distance = next;
+  }
+  assert.ok(distance <= speed * .36 + .01);
+  assert.equal(moveRunDistance(distance, 0, speed, 2, dt), distance);
+  assert.equal(moveRunDistance(distance, distance + 900, 0, .12, dt), distance);
+});
+
+test('jump raises one hand and completes exactly one turn before landing', () => {
+  assert.deepEqual(jumpTrick(0), { spin: 0, reach: 0 });
+  assert.equal(jumpTrick(330).reach, 1);
+  assert.equal(jumpTrick(jumpDuration - 20).spin, 2 * Math.PI);
+  assert.deepEqual(jumpTrick(jumpDuration), { spin: 2 * Math.PI, reach: 0 });
+  for (const hz of [30, 60, 120]) {
+    let previous = 0;
+    for (let ms = 0; ms < jumpDuration; ms += 1000 / hz) {
+      const { spin, reach } = jumpTrick(ms);
+      assert.ok(spin >= previous && spin <= 2 * Math.PI);
+      assert.ok(reach >= 0 && reach <= 1);
+      previous = spin;
+    }
+  }
 });

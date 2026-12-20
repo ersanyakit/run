@@ -22,7 +22,7 @@ export class CatchEffect {
     host.append(this.layer);
   }
 
-  draw(chase:Chase, width:number, height:number, x:number, y:number, actor?:HTMLCanvasElement, hydra=false) {
+  draw(chase:Chase, width:number, height:number, x:number, y:number, actor?:HTMLCanvasElement) {
     const ctx=this.ctx, t=chase.catchTime;
     if (!ctx || t<0 || !width || !height) return;
     const scale=Math.min(1.5,1200/Math.max(width,height));
@@ -33,7 +33,7 @@ export class CatchEffect {
     }
     ctx.setTransform(scale,0,0,scale,0,0);
     ctx.clearRect(0,0,width,height);
-    const cut=!hydra && chase.kind==='reaper';
+    const cut=chase.kind==='reaper';
     const impact=t-.30;
     if (cut && actor && !this.captured && t>=.26 && t<.47) {
       // Copy the freshly rendered pose before WebGL clears its back buffer.
@@ -71,7 +71,7 @@ export class CatchEffect {
     ctx.save();
     ctx.translate(x,y-58);
     if (cut) this.slash(ctx,impact);
-    else if (!hydra) this.bite(ctx,t,chase,width,height-y);
+    else this.bite(ctx,t,chase,width,height-y);
     if (impact>=0 && impact<.46) {
       ctx.globalAlpha=unit((.46-impact)/.22);
       for (let i=0;i<this.drops.length;i++) {

@@ -1,14 +1,28 @@
 import { Marker, type Map as MapLibre } from 'maplibre-gl';
 import { angleDelta, distance } from '../game/streets';
-import type { NearbyRunner, RunPose } from './api';
+import type { Character, NearbyRunner, RunPose } from './api';
 import { sprites, jumpHeight } from './characters';
+import jumpPoses from './jump-poses.webp';
+
+const jumpCharacters: Character[] = ['sumo', 'sheikh', 'athlete', 'bald', 'mei', 'blonde', 'noor', 'mali', 'max'];
+export const preloadJumpPoses = () => { new Image().src = jumpPoses; };
 
 // Five views mirrored across the forward axis, twelve strides plus idle and jump.
-export function drawRunnerSprite(sprite: HTMLElement, heading: number, phase: number, running: boolean, air: number) {
+export function drawRunnerSprite(sprite: HTMLElement, heading: number, phase: number, running: boolean, air: number, trick?: Character) {
   const angle = angleDelta(heading);
   const row = Math.round(Math.abs(angle) / (Math.PI / 4));
-  const frame = air > .1 ? 13 : running ? Math.floor(phase * 12) : 12;
-  sprite.style.backgroundPosition = (frame * 100 / 13) + '% ' + (row * 25) + '%';
+  const raisedHand = !!trick && air > .1;
+  if (trick && raisedHand !== (sprite.dataset.jumpPose === 'true')) {
+    sprite.dataset.jumpPose = String(raisedHand);
+    sprite.style.backgroundImage = `url("${raisedHand ? jumpPoses : sprites[trick]}")`;
+    sprite.style.backgroundSize = raisedHand ? '500% 900%' : '';
+  }
+  if (raisedHand && trick) {
+    sprite.style.backgroundPosition = (row * 25) + '% ' + (jumpCharacters.indexOf(trick) * 12.5) + '%';
+  } else {
+    const frame = air > .1 ? 13 : running ? Math.floor(phase * 12) : 12;
+    sprite.style.backgroundPosition = (frame * 100 / 13) + '% ' + (row * 25) + '%';
+  }
   sprite.style.transform = angle < 0 ? 'scaleX(-1)' : '';
 }
 

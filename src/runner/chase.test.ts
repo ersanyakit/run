@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Chase, hunterPack } from './chase';
+import { Chase, hunterPack, flankOffset } from './chase';
 import type { RunState } from './api';
 
 test('a near miss closes the gap, then the hunter bites once and releases the runner', () => {
@@ -27,9 +27,9 @@ test('a near miss closes the gap, then the hunter bites once and releases the ru
   }
 });
 
-test('a run resumes the same three to five pursuers of one species', () => {
+test('a run resumes the same nine to eleven pursuers of one species', () => {
   const counts = new Set<number>();
-  for (const leader of ['lion','reaper','bear','dinosaur','wolf'] as const) {
+  for (const leader of ['lion','reaper','bear','dinosaur','wolf','snake','dragon'] as const) {
     for (let i=0;i<40;i++) {
       const id = 'run'+i;
       const pack = hunterPack(id,leader);
@@ -39,11 +39,11 @@ test('a run resumes the same three to five pursuers of one species', () => {
       assert.deepEqual(pack,hunterPack(id,leader));
     }
   }
-  assert.deepEqual([...counts].sort(),[3,4,5]);
+  assert.deepEqual([...counts].sort((a,b)=>a-b),[9,10,11]);
 });
 
 test('capture only runs once per catch and respects reduced motion', () => {
-  for (const kind of ['lion','reaper','bear','dinosaur','wolf'] as const) {
+  for (const kind of ['lion','reaper','bear','dinosaur','wolf','snake','dragon'] as const) {
     const chase=new Chase();
     const info={hunter:kind,hits:1,stumbleMS:860,caughtMS:860} as RunState;
     chase.step(info,.02,390,270,240,false);
@@ -57,5 +57,14 @@ test('capture only runs once per catch and respects reduced motion', () => {
     assert.equal(chase.catchTime,-1);
     assert.equal(chase.attack,0);
     assert.equal(chase.swallowed,0);
+  }
+});
+
+test('the rear rank fills both edges with distinct, evenly spaced positions', () => {
+  for (const count of [9,10,11]) {
+    const offsets=Array.from({length:count-5},(_,j)=>flankOffset(j+5,count));
+    assert.equal(offsets[0],-.41);
+    assert.equal(offsets.at(-1),.41);
+    for(let j=1;j<offsets.length;j++) assert.ok(offsets[j]-offsets[j-1]>.15);
   }
 });

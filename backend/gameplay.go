@@ -20,7 +20,7 @@ const (
 
 const chaseWindowMM = 100000
 
-var hunters = [...]string{"wolf", "bear", "lion", "dinosaur", "reaper"}
+var hunters = [...]string{"wolf", "bear", "lion", "dinosaur", "reaper", "dragon", "snake"}
 
 func nextHunter(previous string, roll byte) string {
 	for i, name := range hunters {
@@ -187,6 +187,14 @@ func roadWindow(r *Run, from, to int64, visitDrop func(drop), visitGate func(obs
 }
 
 func remaining(until, now time.Time) int64 { return max(0, until.Sub(now).Milliseconds()) }
+
+// Older Mini App tabs still render the previous set of hunter sprites.
+func (s runState) forFireClient(supported bool) runState {
+	if !supported && (s.Hunter == "dragon" || s.Hunter == "snake") {
+		s.Hunter = "dinosaur"
+	}
+	return s
+}
 
 func (r *Run) describeRoad(state *runState, now time.Time) {
 	state.Score = r.MM/1000 + r.Points

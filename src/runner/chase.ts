@@ -13,6 +13,7 @@ export class Chase {
   swallowed = 0;
   surprise = 0;
   catchTime = -1;
+  catchAge = -1;
   private age = 10;
   private pressure = 0;
   private hit = -1;
@@ -27,7 +28,8 @@ export class Chase {
     }
     const t = this.age;
     this.age += dt;
-    this.catchTime = t>=0 && t<1.1 && !reduced ? t : -1;
+    this.catchAge = t>=0 && t<1.1 ? t : -1;
+    this.catchTime = reduced ? -1 : this.catchAge;
     this.pressure += ((info.chaseMM ?? 0)/100000-this.pressure)*(1-Math.exp(-dt*7));
     this.attack = smooth(t/.32)*(1-smooth((t-.56)/.53));
     this.swallowed = smooth((t-.24)/.15)*(1-smooth((t-.62)/.31));
@@ -49,6 +51,13 @@ export class Chase {
 export function hunterPack(run: string, leader: Hunter) {
   let roll = 17;
   for (let i=0; i<run.length; i++) roll = (Math.imul(roll,31)+run.charCodeAt(i)) >>> 0;
-  const count=3+roll%3;
+  const count=9+roll%3;
   return Array<Hunter>(count).fill(leader);
+}
+
+// Coordinates relative to the chase area. Keep a gap at the vanishing point
+// and stagger the flanks so heads stay visible above the nearer shoulders.
+export function flankOffset(i:number,count:number) {
+  if(i<=4) return (i%2 ? -1 : 1)*(i<=2 ? .345 : .16);
+  return .82*((i-5)/(count-6)-.5);
 }
