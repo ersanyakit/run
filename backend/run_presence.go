@@ -137,8 +137,9 @@ type onlinePlayers struct {
 	revision int64
 }
 type onlineSocket struct {
-	player int64
-	emit   func([]byte)
+	player    int64
+	emit      func([]byte)
+	challenge func(duelChallenge)
 }
 
 func (p *onlinePlayers) change(key string, client onlineSocket) {
@@ -187,4 +188,19 @@ func (p *onlinePlayers) ids() []int64 {
 		}
 	}
 	return ids
+}
+
+// Notify only the invited account, across all its connected devices.
+func (p *onlinePlayers) challenge(player int64, invitation duelChallenge) {
+	p.mu.Lock()
+	recipients := make([]func(duelChallenge), 0, 1)
+	for _, conn := range p.sockets {
+		if conn.player == player && conn.challenge != nil {
+			recipients = append(recipients, conn.challenge)
+		}
+	}
+	p.mu.Unlock()
+	for _, send := range recipients {
+		send(invitation)
+	}
 }

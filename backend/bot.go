@@ -48,9 +48,16 @@ func (s *service) webhook(c fiber.Ctx) error {
 			{"text": "Open ChiliRun", "web_app": fiber.Map{"url": target}},
 		}}},
 	}
+	if err := s.sendBotMessage(payload); err != nil {
+		return fiber.ErrBadGateway
+	}
+	return c.SendStatus(200)
+}
+
+func (s *service) sendBotMessage(payload fiber.Map) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return fiber.ErrInternalServerError
+		return err
 	}
 	resp, err := botHTTP.Post("https://api.telegram.org/bot"+s.botToken+"/sendMessage", "application/json", bytes.NewReader(data))
 	if err != nil {
@@ -58,10 +65,11 @@ func (s *service) webhook(c fiber.Ctx) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fiber.NewError(fiber.StatusBadGateway, fmt.Sprintf("Telegram response %d", resp.StatusCode))
+		return fmt.Errorf("Telegram response %d", resp.StatusCode)
 	}
-	return c.SendStatus(200)
+	return nil
 }
+
 func validStart(raw string) bool {
 	return (strings.HasPrefix(raw, "d_") || strings.HasPrefix(raw, "r_") || strings.HasPrefix(raw, "p_")) && inviteCode.MatchString(raw[2:])
 }

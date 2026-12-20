@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -93,11 +94,11 @@ func TestCardArtworkByPlayer(t *testing.T) {
 	if err != nil || !bytes.Equal(a, b) {
 		t.Fatal("same shared link must return the same image")
 	}
-	_, scene := cardStyle(card)
+	runStyle := cardStyle(card)
 	for _, mode := range []string{"total", "score"} {
 		card.Mode = mode
-		if _, other := cardStyle(card); other == scene {
-			t.Fatal("missing scene variation")
+		if cardStyle(card) == runStyle {
+			t.Fatal("missing score category variation")
 		}
 	}
 	card.Mode = "run"
@@ -111,6 +112,29 @@ func TestCardArtworkByPlayer(t *testing.T) {
 	cover, err := gameCover()
 	if err != nil || len(cover) > 5*1024*1024 {
 		t.Fatal(err)
+	}
+}
+
+func TestScoreCardRunner(t *testing.T) {
+	card := scoreCard{Mode: "run", Referral: "runner", MM: 713000, Score: 10268, Peppers: 77}
+	seen := make(map[[32]byte]string)
+	for _, character := range []string{"", "sumo", "sheikh", "athlete", "bald", "mei", "blonde", "noor", "mali", "max"} {
+		card.Character = character
+		jpg, err := encodeCard(card, true)
+		if err != nil {
+			t.Fatal(character, err)
+		}
+		hash := sha256.Sum256(jpg)
+		if previous, ok := seen[hash]; ok {
+			t.Fatalf("%s and %s produced the same card", previous, character)
+		}
+		seen[hash] = character
+		if character != "" && !strings.Contains(card.caption(), cardRunnerNames[character]+" and I ran 713 m") {
+			t.Fatal("missing runner from caption", character)
+		}
+	}
+	if !strings.Contains(card.caption(), "10,268 pts · 77 peppers") {
+		t.Fatal("missing score or peppers in caption")
 	}
 }
 

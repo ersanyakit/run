@@ -52,6 +52,7 @@ type Duel struct {
 	Track     string
 	Winner    int64
 	Cancelled bool
+	InviteeID *int64 `gorm:"index"`
 }
 
 type duelState struct {
@@ -84,9 +85,14 @@ func lockDuel(tx *gorm.DB, code string) (*Duel, error) {
 	return &d, err
 }
 
+func (d *Duel) availableTo(id int64) bool {
+	return d.InviteeID == nil || id == d.Host.PlayerID || id == *d.InviteeID || id == d.Guest.PlayerID
+}
+
 func (s *service) duelRoutes(member fiber.Router) {
+	s.duelChallengeRoutes(member)
 	view := func(d *Duel) fiber.Map {
-		return fiber.Map{"hostStats": d.Host.Stats, "guestStats": d.Guest.Stats, "reward": d.Reward, "variety": d.Variety, "track": d.Track, "code": d.Code, "link": s.duelURL(d.Code), "host": d.Host.Name, "guest": d.Guest.Name, "joined": d.Guest.PlayerID != 0}
+		return fiber.Map{"hostStats": d.Host.Stats, "guestStats": d.Guest.Stats, "reward": d.Reward, "variety": d.Variety, "track": d.Track, "code": d.Code, "link": s.duelURL(d.Code), "host": d.Host.Name, "guest": d.Guest.Name, "joined": d.Guest.PlayerID != 0, "targeted": d.InviteeID != nil}
 	}
 	member.Post("/duels", limiter.New(limiter.Config{Max: 30, Expiration: time.Minute}), func(c fiber.Ctx) error {
 		var input struct {
@@ -130,7 +136,7 @@ func (s *service) duelRoutes(member fiber.Router) {
 			return fail(c, 404, errDuel)
 		}
 		me, _ := d.seats(c.Locals("player").(int64))
-		if (me == nil && d.Guest.PlayerID != 0) || d.Cancelled || d.Winner != 0 || !time.Now().Before(d.ExpiresAt) {
+		if !d.availableTo(c.Locals("player").(int64)) || (me == nil && d.Guest.PlayerID != 0) || d.Cancelled || d.Winner != 0 || !time.Now().Before(d.ExpiresAt) {
 			return fail(c, 409, errDuel)
 		}
 		result := view(&d)
@@ -156,7 +162,7 @@ func (s *service) duelRoutes(member fiber.Router) {
 				if me != nil {
 					return nil
 				}
-				if d.Guest.PlayerID != 0 {
+				if !d.availableTo(id) || d.Guest.PlayerID != 0 {
 					return errDuel
 				}
 				var p Player

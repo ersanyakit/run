@@ -650,7 +650,18 @@ func (s *service) sockets(app *fiber.App) {
 		socket.SetAttribute("session", session)
 		socket.EmitArgs("runner.ready")
 		key := socket.GetUUID()
-		s.online.change(key, onlineSocket{session.PlayerID, func(data []byte) { socket.EmitArgs("players.online", data) }})
+		sendChallenge := func(invitation duelChallenge) {
+			body, _ := json.Marshal(invitation)
+			socket.EmitArgs("duel.challenge", body)
+		}
+		s.online.change(key, onlineSocket{
+			player:    session.PlayerID,
+			emit:      func(data []byte) { socket.EmitArgs("players.online", data) },
+			challenge: sendChallenge,
+		})
+		if invitation, ok := s.pendingChallenge(session.PlayerID); ok {
+			sendChallenge(invitation)
+		}
 		if !socket.IsAlive() {
 			s.online.change(key, onlineSocket{})
 		}

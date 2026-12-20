@@ -1,12 +1,14 @@
 import { names } from './characters';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Swords, ExternalLink, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone } from 'lucide-react';
+import { ArrowLeft, Swords, ExternalLink, Footprints, Gift, Play, Send, Square, Trophy, Volume2, VolumeX, Smartphone } from 'lucide-react';
 import valley from '../assets/images/landing/pepper-valley.avif';
 import { getFruitBadge } from '../game/cropArt';
 import { PepperVariety, PEPPERS } from '../game/peppers';
 import { featureFlags } from '../featureFlags';
 import { CharacterPicker } from './CharacterPicker';
+import { PepperCollection } from './PepperCollection';
 import { DuelHUD, DuelLobby, DuelResult } from './Duel';
+import { IncomingChallenge } from './DuelChallenge';
 import { bridgeCourse, type Room } from './bridges';
 import { call, type Character, type RunState, savedToken, saveToken, telegramApp, type Drop, type Player, type Profile } from './api';
 import { defaultCourse, locateNeighborhood, neighborhoodCourse, type Course } from './course';
@@ -37,9 +39,9 @@ function fullscreen() {
 }
 
 function PepperStories({ peppers, selected, onSelect }: {
-  peppers: Profile['peppers']; selected?: PepperVariety; onSelect?: (kind: PepperVariety) => void;
+  peppers: Profile['peppers']; selected?: PepperVariety; onSelect: (kind: PepperVariety) => void;
 }) {
-  return <ul className="telegram-pepper-stories" aria-label={onSelect ? 'Choose a pepper to send' : 'Pepper collection'}>
+  return <ul className="telegram-pepper-stories" aria-label="Choose a pepper to send">
     {pepperKinds.map(kind => {
       const pepper = PEPPERS[kind];
       const quantity = peppers[kind] ?? 0;
@@ -51,13 +53,10 @@ function PepperStories({ peppers, selected, onSelect }: {
         <span className="telegram-story-name">{pepper.name}</span>
       </>;
       return <li key={kind} style={{ '--pepper-ink': pepper.fruit, '--pepper-glow': pepper.highlight } as React.CSSProperties}>
-        {onSelect
-          ? <button className="telegram-story-action" type="button" onClick={() => onSelect(kind)}
-              disabled={!quantity} aria-pressed={selected === kind} aria-label={pepper.name + ', ' + quantity + ' available'}>
-              {content}
-            </button>
-          : <button className="telegram-story-action" type="button" aria-label={pepper.name + ', ' + quantity + ' in your bag'}
-              onClick={() => { playRunSound('pepper'); runHaptic('start'); }}>{content}</button>}
+        <button className="telegram-story-action" type="button" onClick={() => onSelect(kind)}
+          disabled={!quantity} aria-pressed={selected === kind} aria-label={pepper.name + ', ' + quantity + ' available'}>
+          {content}
+        </button>
       </li>;
     })}
   </ul>;
@@ -78,11 +77,11 @@ export default function TelegramRunner() {
     setInvite(code);
     try { localStorage.setItem('duel-' + profile?.player.id, code); } catch { /* Optional storage */ }
   };
-  const picker = <CharacterPicker value={character} choose={value => {
+  const chooseRunner = (value: Character) => {
     setCharacter(value);
     void call('character', token, { character: value }).catch(() => setNotice('Runner saved on this device only. Choose again to sync.'));
     try { localStorage.setItem('runner-' + profile?.player.id, value); } catch { /* Optional storage */ }
-  }} />;
+  };
   const [course, setCourse] = useState<Course>();
   const [cycle,setCycle] = useState<ReturnType<typeof newSceneCycle>>();
   const [trackReady, setTrackReady] = useState(false);
@@ -591,40 +590,33 @@ export default function TelegramRunner() {
       {profile && notice && <p className="telegram-notice" role="status">{notice}</p>}
 
       {profile && screen === 'home' && <>
-        <section className="telegram-card telegram-home">
-          <p className="telegram-kicker">ChiliRun</p>
-          <h1>Your streets.<br /><em>Your run.</em></h1>
-          <p className="telegram-welcome">Run your neighborhood. Collect peppers along the way.</p>
-          <div className="runner-profile">{picker}</div>
-          <div className="telegram-stats">
-            <div><RunnerBadge kind="distance" />Best run<strong title={formatDistance(profile.player.bestMM)}>{hudDistance(profile.player.bestMM)}</strong></div>
-            <div><RunnerBadge kind="peppers" />Peppers<strong title={total.toLocaleString('en')}>{hudCount(total)}</strong></div>
-            <div><RunnerBadge kind="score" />XP<strong title={(profile.stats?.xp ?? 0).toLocaleString('en')}>{hudCount(profile.stats?.xp ?? 0)}</strong></div>
+        <section className="telegram-home game-lobby" aria-label="ChiliRun lobby">
+          <div className="lobby-stats" aria-label="Runner stats">
+            <div className="run-counter"><RunnerBadge kind="distance" /><span>Best run<strong title={formatDistance(profile.player.bestMM)}>{hudDistance(profile.player.bestMM)}</strong></span></div>
+            <div className="run-counter"><RunnerBadge kind="peppers" /><span>Peppers<strong title={total.toLocaleString('en')}>{hudCount(total)}</strong></span></div>
+            <div className="run-counter"><RunnerBadge kind="score" /><span>XP<strong title={(profile.stats?.xp ?? 0).toLocaleString('en')}>{hudCount(profile.stats?.xp ?? 0)}</strong></span></div>
           </div>
-          <button className="telegram-primary" onTouchEnd={() => { void unlockRunSound(true); }} onClick={() => void startRun()}>
-            <Play size={19} fill="currentColor" /> {profile.checkpoint ? 'Continue run' : 'Start run'}
-          </button>
-          <button className="telegram-secondary" onClick={() => { void unlockRunSound(true); open('duel'); }}><Swords size={19} /> Duel a friend</button>
-
+          <CharacterPicker value={character} choose={chooseRunner} home />
+          <div className="lobby-actions">
+            <button className="telegram-secondary lobby-duel" onClick={() => { void unlockRunSound(true); open('duel'); }}><Swords size={22} /> Duel</button>
+            <button className="telegram-primary lobby-play" onTouchEnd={() => { void unlockRunSound(true); }} onClick={() => void startRun()}>
+              <Play size={25} fill="currentColor" /> {profile.checkpoint ? 'Continue run' : 'Start run'}
+            </button>
+          </div>
         </section>
       </>}
 
-      {profile && (screen === 'home' || screen === 'peppers') && (
-        <section className="telegram-card telegram-inventory" data-full={screen === 'peppers'}>
-          <header className="telegram-inventory-heading">
-            <div><h2>My peppers</h2><p>{total} peppers · {pepperKinds.filter(kind => (profile.peppers[kind] ?? 0) > 0).length} of {pepperKinds.length} varieties</p></div>
-            {screen === 'home' && <button type="button" onClick={() => { open('peppers'); reloadProfile(); }}>View all <ArrowRight size={15} /></button>}
-          </header>
-          <PepperStories peppers={profile.peppers} />
-          {screen === 'home' && profile.daily && <div className="runner-daily">
-            <h2>Daily goals</h2>
-            <span>{Math.min(30, profile.daily.peppers)} / 30 peppers <b>{profile.daily.peppers >= 30 ? '✓' : '+250 pts'}</b></span>
-            <span>{Math.min(1000, Math.floor(profile.daily.mm / 1000))} / 1,000 m <b>{profile.daily.mm >= 1000000 ? '✓' : '+500 pts'}</b></span>
-          </div>}
-        </section>
-      )}
+      {profile && screen === 'peppers' && <PepperCollection peppers={profile.peppers} daily={profile.daily} />}
 
-      {profile && screen === 'duel' && <DuelLobby token={token} invite={invite} share={share} remember={remember} picker={picker}
+      {profile && runner.challenge && invite !== runner.challenge.code && <IncomingChallenge challenge={runner.challenge}
+        canOpen={screen !== 'run' && screen !== 'duel'} dismiss={runner.dismissChallenge} open={() => {
+          if (!runner.challenge || screen === 'run' || screen === 'duel') return;
+          remember(runner.challenge.code);
+          runner.dismissChallenge();
+          open('duel');
+        }} />}
+
+      {profile && screen === 'duel' && <DuelLobby token={token} invite={invite} share={share} remember={remember} picker={<CharacterPicker value={character} choose={chooseRunner} />}
         close={() => open('home')} start={next => void startRun(next)} />}
       {screen === 'result' && room && result && <DuelResult token={token} room={room} state={result} close={() => { setRoom(undefined); open('home'); }} />}
 
@@ -661,35 +653,52 @@ export default function TelegramRunner() {
         <RunJoystick disabled={!canControl} steering={steering} steer={steer} jump={jump} turnBack={room ? slide : turnBack} duel={!!room} />
       </section>}
 
-      {profile && screen === 'rank' && <section className="telegram-card telegram-table">
-        <h1>Leaderboard</h1>
-        <p>Your total distance <strong>{totalDistance(profile.player.totalMM)}</strong></p>
+      {profile && screen === 'rank' && <section className="leaderboard" aria-labelledby="leaderboard-title">
+        <header className="rank-banner">
+          <Trophy className="rank-banner-trophy" size={52} aria-hidden="true" />
+          <h1 id="leaderboard-title">Leaderboard</h1>
+          <div className="rank-personal">
+            <span>{byScore ? 'Your best score' : 'Your total distance'}</span>
+            <strong>{byScore ? profile.player.bestScore.toLocaleString('en') + ' pts' : totalDistance(profile.player.totalMM)}</strong>
+          </div>
+        </header>
         {profile.player.totalMM > 0 && <ShareScore token={token} mode={byScore ? 'score' : 'total'} />}
-        <div className="runner-ranks">
-          <button aria-pressed={!byScore} onClick={() => rankByScore(false)}>Total distance</button>
-          <button aria-pressed={byScore} onClick={() => rankByScore(true)}>Score</button>
+        <div className="runner-ranks" aria-label="Rank by">
+          <button aria-pressed={!byScore} onClick={() => rankByScore(false)}><Footprints size={16} /> Total distance</button>
+          <button aria-pressed={byScore} onClick={() => rankByScore(true)}><Trophy size={16} /> Score</button>
         </div>
-        {boardStatus && <p role="status">{boardStatus}</p>}
-        <ol>{board.map((player, index) => <li key={player.id} data-self={player.id === profile.player.id}>
-          <span>{index + 1}</span><Avatar player={player} /><strong>{player.name}</strong><span className="runner-rank-value">
-            {byScore && <b>{player.bestScore.toLocaleString('en')} pts</b>}
-            {totalDistance(player.totalMM)}
+        {boardStatus && <p className="rank-status" role="status">{boardStatus}</p>}
+        <ol className="rank-standings" data-podium={board.length >= 3}>{board.map((player, index) => <li key={player.id}
+          data-place={index + 1} data-self={player.id === profile.player.id}>
+          <span className="rank-place" aria-label={`Rank ${index + 1}`}>{index + 1}</span>
+          <Avatar player={player} />
+          <strong className="rank-player-name" title={player.name}>{player.name}</strong>
+          <span className="runner-rank-value">
+            {byScore ? <><b>{player.bestScore.toLocaleString('en')} pts</b><small>{totalDistance(player.totalMM)}</small></> : <b>{totalDistance(player.totalMM)}</b>}
           </span>
         </li>)}</ol>
       </section>}
 
-      {profile && screen === 'invite' && <section className="telegram-card telegram-invite">
-        <p className="telegram-kicker">Run with friends</p>
-        <h1>Pepper Invite</h1>
-        <p>{profile.referrals} joined · 100 peppers per referral</p>
-        <button className="telegram-secondary" onClick={() => void share(profile.referralLink, 'Join me in ChiliRun!')}><Send size={17} /> Share my referral link</button>
-        <h2>My referrals</h2>
-        {profile.referredPlayers?.length ? <ul className="telegram-referrals">
-          {profile.referredPlayers.map(person => <li key={person.id}><Avatar player={person} /><strong>{person.name}</strong><span>+100 peppers</span></li>)}
-        </ul> : <p>No referrals yet.</p>}
-        {profile.referredPlayers?.length < profile.referrals && <button className="telegram-secondary" onClick={() => void moreReferrals()}>Show more referrals</button>}
-        {featureFlags.pepperInvites && profile.flags.pepperPackets && <>
-          <hr />
+      {profile && screen === 'invite' && <section className="telegram-invite invite-page" aria-labelledby="invite-title">
+        <header className="invite-hero">
+          <div className="invite-reward-art" aria-hidden="true">
+            <img src={getFruitBadge(PepperVariety.LongGreen)} alt="" />
+            <img src={getFruitBadge(PepperVariety.Habanero)} alt="" />
+            <img src={getFruitBadge(PepperVariety.Chili)} alt="" />
+          </div>
+          <h1 id="invite-title">Invite friends</h1>
+          <p className="invite-reward"><strong>+100</strong> peppers for each friend who joins</p>
+          <button className="telegram-primary invite-share" type="button"
+            onClick={() => void share(profile.referralLink, 'Join me in ChiliRun!')}><Send size={17} /> Share my referral link</button>
+        </header>
+        <section className="invite-referrals" aria-labelledby="invite-referrals-title">
+          <h2 id="invite-referrals-title">My referrals <span>{profile.referrals} joined</span></h2>
+          {profile.referredPlayers?.length ? <ul className="telegram-referrals">
+            {profile.referredPlayers.map(person => <li key={person.id}><Avatar player={person} /><strong>{person.name}</strong><span>+100 peppers</span></li>)}
+          </ul> : <p className="invite-empty">No referrals yet.</p>}
+          {profile.referredPlayers?.length < profile.referrals && <button className="telegram-secondary" onClick={() => void moreReferrals()}>Show more referrals</button>}
+        </section>
+        {featureFlags.pepperInvites && profile.flags.pepperPackets && <section className="invite-referrals">
           <h2>Send a pepper packet</h2>
           <p>Tap a pepper from your bag to send it to a friend.</p>
           <PepperStories peppers={profile.peppers} selected={variety} onSelect={kind => {
@@ -704,7 +713,7 @@ export default function TelegramRunner() {
             <Gift size={18} /> {sending ? 'Creating invite…' : variety ? 'Send ' + PEPPERS[variety].name : 'Choose a pepper'}
           </button>
           {packetLink && <button className="telegram-secondary" onClick={() => void share(packetLink, 'I sent you a pepper in ChiliRun 🌶️')}><Send size={17} /> Share Pepper Invite</button>}
-        </>}
+        </section>}
       </section>}
 
       {profile && screen !== 'run' && screen !== 'duel' && screen !== 'result' && <nav className="telegram-nav" aria-label="Main menu">

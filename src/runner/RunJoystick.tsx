@@ -89,9 +89,14 @@ export function RunJoystick({ duel, disabled, steering, steer, jump, turnBack }:
     // Grab anywhere on the cap or just outside the ring to float the
     // origin under the thumb. A direct press on the rim still steers.
     const floating = distance <= rect.width*stick.grip || distance > rect.width/2;
-    const offsetX = floating ? dx : 0, offsetY = floating ? dy : 0;
+    // Clamp only the drawing near a screen edge. The touch origin must
+    // not shift or a stationary finger could command an unwanted turn.
+    const reach = rect.width * (stick.travel + .20) + 2;
+    const offsetX = floating ? Math.max(reach-cx, Math.min(dx, innerWidth*.55-cx-reach)) : 0;
+    const offsetY = floating ? Math.min(dy, innerHeight-cy-reach) : 0;
     gesture.current = {
-      id: event.pointerId, start: event.timeStamp, x: cx+offsetX, y: cy+offsetY,
+      id: event.pointerId, start: event.timeStamp,
+      x: floating ? event.clientX : cx, y: floating ? event.clientY : cy,
       offsetX, offsetY, drag: new StickDrag(rect.width*stick.travel),
     };
     steering.touching = true;

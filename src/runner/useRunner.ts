@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import type { Character, Checkpoint, Drop, Reply, RunPose, RunState } from './api';
+import type { Challenge } from './DuelChallenge';
 import type { Course } from './course';
 import { playRunSound, runHaptic } from './sound';
 import { hydraTrail, sceneAt, type Scene } from './scenes';
@@ -99,6 +100,12 @@ export function useRunner(token: string, course: Course | undefined, character: 
       auth: { token }, autoConnect: false, reconnectionDelay: 600, reconnectionDelayMax: 4500, timeout: 5000,
   }), [token]);
   const [online, setOnline] = useState<{ count: number; revision: number }>();
+  const [challenge, setChallenge] = useState<Challenge>();
+  const handledChallenge = useRef('');
+  const dismissChallenge = () => {
+    if (challenge) handledChallenge.current = challenge.code;
+    setChallenge(undefined);
+  };
   const authenticated = useRef(false);
 
   // One connection spans the menus, lobby and run. A run attaches its own
@@ -111,6 +118,9 @@ export function useRunner(token: string, course: Course | undefined, character: 
       if (update.revision <= revision) return;
       revision = update.revision;
       setOnline(update);
+    });
+    socket.on('duel.challenge', (next: Challenge) => {
+      if (next.code !== handledChallenge.current) setChallenge(next);
     });
     socket.on('disconnect', () => { authenticated.current = false; setOnline(undefined); });
     const visibility = () => {
@@ -311,5 +321,5 @@ export function useRunner(token: string, course: Course | undefined, character: 
     };
   }, [course, socket, character, clearBuffer, opening]);
 
-  return { online, state, latest, pose, checkpoint, issue, ended, jumpAt, slideAt, desiredLane, turn, steer, turnBack, jump, slide, stop, reconnect: () => restart.current() };
+  return { online, challenge, dismissChallenge, state, latest, pose, checkpoint, issue, ended, jumpAt, slideAt, desiredLane, turn, steer, turnBack, jump, slide, stop, reconnect: () => restart.current() };
 }

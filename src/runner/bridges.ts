@@ -16,7 +16,7 @@ export interface Room {
   guestStats: Experience;
   reward: number;
   variety: PepperVariety;
-  code: string; link: string; track: Bridge; joined: boolean; host: string; guest: string; member?: boolean }
+  code: string; link: string; track: Bridge; joined: boolean; host: string; guest: string; member?: boolean; targeted?: boolean }
 export function bridgeCourse({ track, code }: Room) {
   return { ...buildCourse(bridges[track].line.map(([lng,lat]) => ({lng,lat})), track, false), room: code };
 }

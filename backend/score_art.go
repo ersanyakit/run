@@ -11,14 +11,15 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
-	"strconv"
 	"sync"
 
+	imagedraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobolditalic"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
+	"golang.org/x/image/webp"
 )
 
 var scoreFont, scoreFontError = opentype.Parse(gobolditalic.TTF)
@@ -27,7 +28,7 @@ func scoreInk(hex int) *image.Uniform {
 	return image.NewUniform(color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255})
 }
 
-//go:embed cardart/*.jpg
+//go:embed cardart/jungle-trail.jpg cardart/dinosaur.jpg cardart/runners/*.webp
 var jungleArt embed.FS
 
 // Read-only bases are shared. Cards with the same signed URL stay identical.
@@ -41,23 +42,43 @@ func loadArt(name string) func() (image.Image, error) {
 	})
 }
 
-var backgrounds = [...]func() (image.Image, error){
-	loadArt("dinosaur"), loadArt("wolf"), loadArt("bear"), loadArt("lion"),
+var coverArt = loadArt("dinosaur")
+var trailArt = loadArt("jungle-trail")
+
+var cardRunnerNames = map[string]string{
+	"sumo": "Ersan", "sheikh": "Baran", "athlete": "Pele", "bald": "Alex",
+	"mei": "Siyi", "blonde": "Stan", "noor": "Pakize", "mali": "Beboshi Nakamato", "max": "Max",
 }
 
-func cardStyle(c scoreCard) ([32]byte, int) {
-	// A stable personal crest, with a different scene for each score category.
-	seed := sha256.Sum256([]byte("ChiliRun art/" + c.Referral))
-	offset := 0
-	switch c.Mode {
-	case "cover":
-		return seed, 0
-	case "total":
-		offset = 1
-	case "score":
-		offset = 2
+func cardStyle(c scoreCard) [32]byte {
+	return sha256.Sum256([]byte("ChiliRun art/" + c.Referral + "/" + c.Mode))
+}
+
+func drawCardRunner(im *image.RGBA, character string, endY int) error {
+	data, err := jungleArt.ReadFile("cardart/runners/" + character + ".webp")
+	if err != nil {
+		return err
 	}
-	return seed, (int(seed[0]) + offset) % len(backgrounds)
+	runner, err := webp.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	const centerX, height = 826, 410
+	width := runner.Bounds().Dx() * height / runner.Bounds().Dy()
+	// Feathered contact shadow anchors the running pose to the trail.
+	shadow := image.NewRGBA(image.Rect(0, 0, width+40, 38))
+	for y := 0; y < shadow.Bounds().Dy(); y++ {
+		for x := 0; x < shadow.Bounds().Dx(); x++ {
+			dx := 2*float64(x)/float64(shadow.Bounds().Dx()) - 1
+			dy := 2*float64(y)/float64(shadow.Bounds().Dy()) - 1
+			alpha := max(0, 1-dx*dx-dy*dy)
+			shadow.SetRGBA(x, y, color.RGBA{A: uint8(116 * alpha * alpha)})
+		}
+	}
+	draw.Draw(im, shadow.Bounds().Add(image.Pt(centerX-width/2-20, endY-17)), shadow, image.Point{}, draw.Over)
+	rect := image.Rect(centerX-width/2, endY-height, centerX-width/2+width, endY)
+	imagedraw.CatmullRom.Scale(im, rect, runner, runner.Bounds(), draw.Over, nil)
+	return nil
 }
 
 // A symmetrical tropical rosette. Each pair of leaves gets its own angle,
@@ -108,8 +129,12 @@ func encodeCard(c scoreCard, compact bool) ([]byte, error) {
 	if scoreFontError != nil {
 		return nil, scoreFontError
 	}
-	seed, scene := cardStyle(c)
-	background, err := backgrounds[scene]()
+	seed := cardStyle(c)
+	load := trailArt
+	if c.Mode == "cover" {
+		load = coverArt
+	}
+	background, err := load()
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +147,11 @@ func encodeCard(c scoreCard, compact bool) ([]byte, error) {
 		lime = accents[int(seed[1])%len(accents)]
 		mint = 0x80e7c0 + int(seed[2]%64)<<16 + int(seed[3]%24)<<8 + int(seed[4]%63)
 		drawCrest(im, seed, lime, mint)
+		if cardRunnerNames[c.Character] != "" {
+			if err := drawCardRunner(im, c.Character, 536); err != nil {
+				return nil, err
+			}
+		}
 	}
 	rule := func(y int) {
 		draw.Draw(im, image.Rect(58, y, 493, y+2), image.NewUniform(color.NRGBA{R: 134, G: 246, B: 211, A: 90}), image.Point{}, draw.Over)
@@ -196,9 +226,9 @@ func encodeCard(c scoreCard, compact bool) ([]byte, error) {
 		rule(490)
 		write(57, 563, 36, 450, cream, "Play on Telegram")
 	} else {
-		label, value, second, other := "RUN SCORE", fmt.Sprint(c.Score), "DISTANCE", cardDistance(c.MM)
+		label, value, second, other := "RUN SCORE", cardNumber(c.Score), "DISTANCE", cardDistance(c.MM)
 		if c.Mode == "total" {
-			label, value, second, other = "TOTAL DISTANCE", cardDistance(c.MM), "BEST SCORE", fmt.Sprint(c.Score)
+			label, value, second, other = "TOTAL DISTANCE", cardDistance(c.MM), "BEST SCORE", cardNumber(c.Score)
 		}
 		if c.Mode == "score" {
 			label = "BEST SCORE"
@@ -213,16 +243,17 @@ func encodeCard(c scoreCard, compact bool) ([]byte, error) {
 		write(59, 392, 23, 218, mint, second)
 		write(55, 449, 49, 221, cream, other)
 		write(309, 392, 23, 180, mint, "PEPPERS")
-		write(306, 449, 49, 131, cream, strconv.FormatInt(c.Peppers, 10))
+		write(306, 449, 49, 131, cream, cardNumber(c.Peppers))
 		rule(482)
 		if len(c.Top) == 0 {
-			write(55, 556, 46, 392, cream, "Can you beat me?")
+			write(55, 545, 43, 423, cream, "Beat my run")
+			write(58, 583, 23, 423, mint, "PLAY ON TELEGRAM")
 		} else {
 			for i, v := range c.Top {
 				x := 57 + 130*i
 				txt := cardDistance(v)
 				if c.Mode == "score" {
-					txt = fmt.Sprintf("%d pts", v)
+					txt = cardNumber(v) + " pts"
 				}
 				ink := cream
 				if c.Rank == i+1 {
@@ -232,6 +263,11 @@ func encodeCard(c scoreCard, compact bool) ([]byte, error) {
 				write(x, 566, 29, 121, ink, txt)
 			}
 		}
+	}
+	if name := cardRunnerNames[c.Character]; name != "" {
+		draw.Draw(im, image.Rect(712, 553, 940, 606), image.NewUniform(color.NRGBA{R: 4, G: 22, B: 21, A: 220}), image.Point{}, draw.Over)
+		draw.Draw(im, image.Rect(712, 553, 940, 555), scoreInk(lime), image.Point{}, draw.Over)
+		write(729, 591, 28, 192, cream, name)
 	}
 	var buf bytes.Buffer
 	if compact {

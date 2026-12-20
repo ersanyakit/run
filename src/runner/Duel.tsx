@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Copy, Send, Swords, Trophy } from 'lucide-react';
 import { ShareScore } from './ShareScore';
+import { ChallengePicker } from './DuelChallenge';
 import { getFruitBadge } from '../game/cropArt';
 import { PEPPERS } from '../game/peppers';
 import { call, type Experience, type RunState } from './api';
@@ -94,7 +95,8 @@ export function DuelLobby({ token, invite, start, close, share, remember, picker
       <Prize room={room} />
       {waiting ? <>
         <p role="status">Waiting for your friend… The race starts when both maps are ready.</p>
-        <button className="telegram-primary" onClick={() => void share(room.link, `Race me on ${bridges[room.track].name} for ${amount(room.reward)} ${PEPPERS[room.variety].name}!`)}><Send size={18} /> Invite on Telegram</button>
+        <ChallengePicker key={room.code} token={token} code={room.code} reserved={!!room.targeted} />
+        <button className="telegram-secondary" onClick={() => void share(room.link, `Race me on ${bridges[room.track].name} for ${amount(room.reward)} ${PEPPERS[room.variety].name}!`)}><Send size={18} /> Invite on Telegram</button>
         <button className="telegram-secondary" onClick={async () => {
           try { await navigator.clipboard.writeText(room.link); setCopied(true); }
           catch { setMessage(room.link); }

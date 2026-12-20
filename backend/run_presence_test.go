@@ -48,12 +48,12 @@ func TestOnline(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	online.change("a", onlineSocket{1, emit})
-	online.change("b", onlineSocket{1, emit})
+	online.change("a", onlineSocket{player: 1, emit: emit})
+	online.change("b", onlineSocket{player: 1, emit: emit})
 	if state.Count != 1 || !slices.Equal(online.ids(), []int64{1}) {
 		t.Fatal("duplicate sessions")
 	}
-	online.change("c", onlineSocket{2, emit})
+	online.change("c", onlineSocket{player: 2, emit: emit})
 	online.change("a", onlineSocket{})
 	if ids := online.ids(); state.Count != 2 || len(ids) != 2 || !slices.Contains(ids, 1) || !slices.Contains(ids, 2) {
 		t.Fatal("first device disconnected")

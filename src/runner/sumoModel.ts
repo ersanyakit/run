@@ -85,6 +85,12 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
       [.09, .385], [.14, .487], [.21, .527], [.32, .553], [.425, .545],
       [.54, .513], [.662, .478], [.73, .419], [.802, .284], [.85, .19], [.86, 0],
     ]).position.z = -.025;
+    // Embed the chest volumes in the torso so they bend with the upper body.
+    const chestDetail = cloth(0xb86a46);
+    for (const side of [-1, 1]) {
+      oval(trunk, skin, side * .219, .566, -.345, .245, .151, .121).rotation.z = side * .15;
+      oval(trunk, chestDetail, side * .254, .526, -.457, .032, .025, .013);
+    }
   } else if (sheikh) {
     // Gold piping around a navy bisht over the white thobe.
     profile(trunk, navy, .86, [[-.35,.45],[-.16,.43],[.3,.33],[.66,.399],[.766,.31],[.83,.15]]);
@@ -334,7 +340,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
       }
       renderer.render(scene, camera);
     },
-    dispose() {
+    dispose(releaseContext = false) {
       scene.traverse(node => {
         if (node instanceof Mesh) {
           node.geometry.dispose();
@@ -342,6 +348,7 @@ export function createRunner(canvas: HTMLCanvasElement, character: Character, ch
         }
       });
       renderer.dispose();
+      if (releaseContext) renderer.forceContextLoss();
     },
   };
 }

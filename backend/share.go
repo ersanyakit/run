@@ -20,13 +20,14 @@ import (
 // Only publish an immutable snapshot of game stats and the referral code.
 // No account names, Telegram IDs, run IDs or coordinates belong in a card.
 type scoreCard struct {
-	Mode     string  `json:"m"`
-	Referral string  `json:"r"`
-	MM       int64   `json:"d"`
-	Score    int64   `json:"s"`
-	Peppers  int64   `json:"p"`
-	Rank     int     `json:"n,omitempty"`
-	Top      []int64 `json:"t,omitempty"`
+	Mode      string  `json:"m"`
+	Character string  `json:"c,omitempty"`
+	Referral  string  `json:"r"`
+	MM        int64   `json:"d"`
+	Score     int64   `json:"s"`
+	Peppers   int64   `json:"p"`
+	Rank      int     `json:"n,omitempty"`
+	Top       []int64 `json:"t,omitempty"`
 }
 
 // The URL carries only a compact base-36 Snowflake. One immutable snapshot
@@ -139,9 +140,15 @@ func (s *service) createCard(c fiber.Ctx) error {
 		if p.RunID == "" || s.db.Where("id = ? AND player_id = ?", p.RunID, p.ID).First(&r).Error != nil || !r.openStreets() {
 			return fail(c, 400, errRun)
 		}
+		if validCharacter(r.Character) {
+			card.Character = r.Character
+		}
 		boost = r.shareOffer(r.MM / kilometreMM)
 		card.MM, card.Score, card.Peppers = r.MM, r.MM/1000+r.Points, r.Pickups
 	} else {
+		if validCharacter(p.Character) {
+			card.Character = p.Character
+		}
 		rows, err := s.rankings(input.Mode == "score")
 		if err != nil {
 			return fail(c, 503, err)
@@ -176,18 +183,35 @@ func cardDistance(mm int64) string {
 	return strconv.FormatFloat(float64(m)/1000, 'f', -1, 64) + " km"
 }
 
+func cardNumber(value int64) string {
+	digits := strconv.FormatInt(value, 10)
+	start := 0
+	if value < 0 {
+		start = 1
+	}
+	for i := len(digits) - 3; i > start; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
+}
+
 func (card scoreCard) caption() string {
-	points := fmt.Sprintf("%d points", card.Score)
-	if card.Score == 1 {
-		points = "1 point"
+	points := cardNumber(card.Score) + " pts"
+	distance := cardDistance(card.MM)
+	switch card.Mode {
+	case "score":
+		return "🌶️ My ChiliRun best is " + points + ". Can you top it?"
+	case "total":
+		return "🏁 I've logged " + distance + " in ChiliRun. Race me on Telegram!"
 	}
-	if card.Mode == "score" {
-		return "My best ChiliRun score is " + points + ". Can you beat it?"
+	peppers := " peppers"
+	if card.Peppers == 1 {
+		peppers = " pepper"
 	}
-	if card.Mode == "total" {
-		return "I've run " + cardDistance(card.MM) + " in ChiliRun. Race me on Telegram!"
+	if name := cardRunnerNames[card.Character]; name != "" {
+		return fmt.Sprintf("🌶️ %s and I ran %s in ChiliRun! %s · %s%s. Beat our run?", name, distance, points, cardNumber(card.Peppers), peppers)
 	}
-	return fmt.Sprintf("I ran %s and scored %s in ChiliRun. Can you beat my run?", cardDistance(card.MM), points)
+	return fmt.Sprintf("🌶️ My ChiliRun dash: %s · %s · %s%s. Beat my run?", distance, points, cardNumber(card.Peppers), peppers)
 }
 
 type previewPage struct {

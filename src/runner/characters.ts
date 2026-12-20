@@ -10,5 +10,5 @@ import mei from './mei-sprite.webp';
 import blonde from './blonde-sprite.webp';
 
 export const sprites = { sumo, sheikh, athlete, bald, mei, blonde, noor, mali, max };
-export const names = { sumo: 'Ersan', sheikh: 'Baran', athlete: 'Pele', bald: 'Alex', mei: 'Siyi', blonde: 'Stan', noor: 'Pakize', mali: 'Huriye', max: 'Max' };
+export const names = { sumo: 'Ersan', sheikh: 'Baran', athlete: 'Pele', bald: 'Alex', mei: 'Siyi', blonde: 'Stan', noor: 'Pakize', mali: 'Beboshi Nakamato', max: 'Max' };
 export const jumpHeight = 128;
