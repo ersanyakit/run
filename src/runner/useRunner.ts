@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import type { Character, Checkpoint, Drop, Reply, RunPose, RunState } from './api';
 import type { Course } from './course';
 import { playRunSound, runHaptic } from './sound';
+import { hydraTrail, sceneAt, type Scene } from './scenes';
 import { jumpDuration, defaultSlideDuration, bufferDelay, motion } from './motion';
 
 const tickInterval = 120;
@@ -10,12 +11,13 @@ const inputInterval = 70;
 
 export interface RunUpdate {
   state: RunState;
+  hydra: boolean;
   sampledAt: number;
   receivedAt: number;
   live: boolean;
 }
 
-export function useRunner(token: string, course: Course | undefined, character: Character, onReward: (drop: Drop) => void, onFinish: (state: RunState) => void) {
+export function useRunner(token: string, course: Course | undefined, character: Character, onReward: (drop: Drop) => void, onFinish: (state: RunState) => void, opening?: Scene) {
   const [state, setState] = useState<RunState>();
   const [issue, setIssue] = useState('');
   const [ended, setEnded] = useState(false);
@@ -183,7 +185,11 @@ export function useRunner(token: string, course: Course | undefined, character: 
       if (resuming || previous?.reverse !== info.reverse) desiredLane.current = info.lane;
       const receivedAt = performance.now();
       const sampledAt = receivedAt - Math.min(100, (receivedAt - sentAt) / 2);
-      latest.current = { state: info, sampledAt, receivedAt, live: !ending.current && !info.closed && (!info.duel || info.duel.phase === 'racing') };
+      const sceneMM = info.mm - (course.resume?.mm ?? 0);
+      const wasHydra = latest.current?.hydra;
+      const hydra = !!info.hunter && !info.duel && sceneAt(sceneMM,!!course.room,opening)==='inferno' &&
+        (info.caughtMS && previous?.hits===info.hits ? !!wasHydra : hydraTrail(sceneMM)>=.5);
+      latest.current = { state: info, hydra, sampledAt, receivedAt, live: !ending.current && !info.closed && (!info.duel || info.duel.phase === 'racing') };
       if (!actionQueued.current) {
         // Preserve immediate local takeoff while the server acknowledges it.
         const sync = (start: number, left: number, duration: number) => {
@@ -200,12 +206,12 @@ export function useRunner(token: string, course: Course | undefined, character: 
       if (latest.current.live && !resuming) {
         if (previous && info.hits > previous.hits) {
           runHaptic(info.caughtMS ? 'catch' : 'hit');
-          playRunSound(info.caughtMS ? 'catch' : 'hit',info.hunter);
+          playRunSound(info.caughtMS ? 'catch' : 'hit',hydra ? 'hydra' : info.hunter);
           nextCallMM=info.mm+155000;
         } else if (info.hunter && !info.duel) {
           nextCallMM ??= info.mm+6500;
-          if (info.mm>=nextCallMM) {
-            playRunSound('pursuit',info.hunter);
+          if ((hydra && !wasHydra && !info.caughtMS) || info.mm>=nextCallMM) {
+            playRunSound('pursuit',hydra ? 'hydra' : info.hunter);
             nextCallMM=info.mm+190000;
           }
         }
@@ -303,7 +309,7 @@ export function useRunner(token: string, course: Course | undefined, character: 
       wake.current = restart.current = () => {};
       latest.current = undefined;
     };
-  }, [course, socket, character, clearBuffer]);
+  }, [course, socket, character, clearBuffer, opening]);
 
   return { online, state, latest, pose, checkpoint, issue, ended, jumpAt, slideAt, desiredLane, turn, steer, turnBack, jump, slide, stop, reconnect: () => restart.current() };
 }

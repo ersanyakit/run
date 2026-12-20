@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { newSceneCycle, sceneAt } from './scenes';
+import { hydraTrail, newSceneCycle, sceneAt, sceneLengthMM } from './scenes';
 import { foliage } from './forestMeshes';
+
+test('five alternating dragon pursuits end before the next scene', () => {
+  for (let i=0;i<5;i++) {
+    const start=i*480_000;
+    assert.equal(hydraTrail(start+40_000),0);
+    assert.equal(hydraTrail(start+62_000),.5);
+    assert.equal(hydraTrail(start+100_000),1);
+    assert.equal(hydraTrail(start+202_000),.5);
+    assert.equal(hydraTrail(start+215_000),0);
+    assert.equal(hydraTrail(start+340_000),0);
+    assert.equal(hydraTrail(2*sceneLengthMM+start+100_000),1);
+  }
+  assert.equal(hydraTrail(sceneLengthMM-1),0);
+});
 
 test('scene boundaries, resume, loop and duel isolation', () => {
   const cycle = ['forest','desert','inferno','heaven','snow'];

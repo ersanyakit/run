@@ -16,7 +16,8 @@ let voiceRetry: number | undefined;
 let voiceDelay = 500;
 let currentVoice: AudioBufferSourceNode | undefined;
 let bed: GainNode | undefined;
-const voiceIndex: Record<Hunter, number> = { wolf:0, bear:1, lion:2, dinosaur:3, reaper:4 };
+type Pursuer = Hunter | 'hydra';
+const voiceIndex: Record<Pursuer, number> = { wolf:0, bear:1, lion:2, dinosaur:3, reaper:4, hydra:3 };
 let musicLoad: Promise<void> | undefined;
 let musicWanted = false;
 let inactive = false;
@@ -268,7 +269,7 @@ export function bindRunAudio() {
   };
 }
 
-export function playRunSound(sound: Sound, hunter?: Hunter) {
+export function playRunSound(sound: Sound, hunter?: Pursuer) {
   if (!audible()) return;
   if (context?.state === 'running') {
     runSound(sound,hunter);
@@ -280,7 +281,7 @@ export function playRunSound(sound: Sound, hunter?: Hunter) {
   });
 }
 
-export function runSound(sound: Sound, hunter?: Hunter) {
+export function runSound(sound: Sound, hunter?: Pursuer) {
   const ctx = context;
   const output=bed;
   if (!audible() || !ctx || !master || !output || ctx.state !== 'running') return;
@@ -303,7 +304,8 @@ export function runSound(sound: Sound, hunter?: Hunter) {
     envelope.connect(master);
     if (voices) {
       source.buffer=voices;
-      source.playbackRate.value=(caught ? .91 : distant ? 1.03 : .98)+Math.random()*.045;
+      source.playbackRate.value=(hunter==='hydra' ? .72 : caught ? .91 : distant ? 1.03 : .98)+Math.random()*.045;
+      if (hunter==='hydra') source.playbackRate.linearRampToValueAtTime(.94,start+.74);
       source.connect(envelope);
       source.start(start,voiceIndex[hunter]*2.4);
     } else {

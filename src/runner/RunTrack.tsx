@@ -262,7 +262,6 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
       }
       if (environment==='inferno') {
         hydra ??= new LavaHydra(objects.current!);
-        hydra.draw(Math.max(0,renderedMM-entryMM),now,width,height,reduced);
       } else if (hydra) {
         hydra.dispose();
         hydra=undefined;
@@ -346,8 +345,15 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
       const fallbackSprite = !actor || markerEl.dataset.fallback === 'true';
       if (chase && info?.hunter && live) {
         chase.step(info,dt,width,screen.x,height-screen.y,reduced);
-        if (markerEl.dataset.hunter !== info.hunter) markerEl.dataset.hunter = info.hunter;
-        hunter?.draw(chase,info.id,dt,width,screen.x,height-screen.y,speed,reduced);
+        hydra?.draw(Math.max(0,renderedMM-entryMM),now,width,height,reduced,screen.x,screen.y,chase,update.hydra);
+        const leader = update.hydra && hydra?.presence ? 'hydra' : info.hunter;
+        if (markerEl.dataset.hunter !== leader) markerEl.dataset.hunter = leader;
+        if (hunter) {
+          const fade = hydra?.presence ?? 0;
+          const opacity = fade===0 ? '' : String(1-fade);
+          if (hunter.root.style.opacity!==opacity) hunter.root.style.opacity=opacity;
+          if (fade<1) hunter.draw(chase,info.id,dt,width,screen.x,height-screen.y,speed,reduced);
+        }
       }
       const crouch = fallbackSprite ? .49*slide : 0;
       const stretch = airborne ? .048*Math.sin(Math.PI*air) : 0;
@@ -380,7 +386,7 @@ export function RunTrack({ course, cycle, character, checkpoint, onReady, latest
       }
       if (live && chase && chase.catchTime>=0) {
         capture ??= new CatchEffect(surface.parentElement!);
-        capture.draw(chase,width,height,screen.x,screen.y,fallbackSprite ? undefined : canvas);
+        capture.draw(chase,width,height,screen.x,screen.y,fallbackSprite ? undefined : canvas,markerEl.dataset.hunter==='hydra');
       } else if (capture) {
         capture.dispose();
         capture=undefined;

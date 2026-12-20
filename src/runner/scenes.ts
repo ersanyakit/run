@@ -12,6 +12,15 @@ export function sceneAt(mm: number, duel=false, opening: Scene='forest'): Scene 
   return duel ? 'forest' : sequence[(sequence.indexOf(opening)+Math.floor(Math.max(0,mm)/sceneLengthMM)) % sequence.length];
 }
 
+// Every other roadside encounter has enough runway for a pursuit. Keep the
+// last 100 m clear so the dragon never follows the runner into another scene.
+export function hydraTrail(mm: number) {
+  const local = Math.max(0,mm) % sceneLengthMM;
+  if (local>=2_400_000) return 0;
+  const metres = local%480_000/1000;
+  return Math.max(0,Math.min(1,(metres-48)/28,(214-metres)/24));
+}
+
 const history = new Map<string,string>();
 function read(key: string) {
   try { return localStorage.getItem(key) ?? history.get(key); } catch { return history.get(key); }

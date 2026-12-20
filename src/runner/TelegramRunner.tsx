@@ -246,7 +246,7 @@ export default function TelegramRunner() {
       } else setScreen('home');
       reloadProfile();
     });
-  });
+  }, cycle?.opening);
   useEffect(() => token ? bindRunAudio() : undefined, [token]);
   const runID = runner.state?.id;
   const racing = !runner.state?.duel || runner.state.duel.phase === 'racing';

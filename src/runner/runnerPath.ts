@@ -35,7 +35,9 @@ export class RunSteering {
     this.held = false;
   }
 
-  get active() { return this.held; }
+  // A stationary thumb still owns the controls, even with no route selected.
+  touching = false;
+  get active() { return this.held || this.touching; }
 
   direction(now: number) {
     if (this.taken !== undefined && (!this.held || now < this.repeatAt)) return undefined;

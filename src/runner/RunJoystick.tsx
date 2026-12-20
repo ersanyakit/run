@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react';
 import type { RunSteering } from './runnerPath';
+import { stick, StickDrag } from './joystick';
 
 interface Props {
   disabled: boolean;
@@ -11,90 +11,132 @@ interface Props {
   turnBack: () => void;
 }
 
-export function RunJoystick({ duel, disabled, steering, steer, jump, turnBack }: Props) {
-  const gesture = useRef<{ id: number; x: number; y: number; steered: boolean; reversing: boolean } | undefined>(undefined);
-  const knob = useRef<HTMLSpanElement>(null);
+interface Gesture {
+  id: number;
+  start: number;
+  x: number;
+  y: number;
+  offsetX: number;
+  offsetY: number;
+  drag: StickDrag;
+}
 
-  function moveKnob(x: number, y: number) {
-    knob.current?.style.setProperty('--stick-x', x + 'px');
-    knob.current?.style.setProperty('--stick-y', y + 'px');
+export function RunJoystick({ duel, disabled, steering, steer, jump, turnBack }: Props) {
+  const gesture = useRef<Gesture | undefined>(undefined);
+  const dial = useRef<HTMLSpanElement>(null);
+  const knob = useRef<HTMLSpanElement>(null);
+  const compass = useRef<HTMLSpanElement>(null);
+  const frame = useRef(0);
+
+  function draw(g?: Gesture, amount = 1) {
+    if (!dial.current || !knob.current || !compass.current) return;
+    dial.current.style.transform = g ? `translate3d(${g.offsetX*amount}px,${g.offsetY*amount}px,0)` : '';
+    knob.current.style.transform = g ? `translate3d(${g.drag.x*amount}px,${g.drag.y*amount}px,0)` : '';
+    compass.current.style.opacity = g?.drag.active ? String(Math.min(1, g.drag.magnitude*2)*amount) : '0';
+    if (g?.drag.active) compass.current.style.transform = `rotate(${g.drag.angle}rad)`;
   }
 
   function reset() {
+    cancelAnimationFrame(frame.current);
     gesture.current = undefined;
-    moveKnob(0, 0);
+    steering.touching = false;
     steering.cancel();
+    draw();
   }
 
   useEffect(() => {
     if (disabled) reset();
     window.addEventListener('blur', reset);
+    window.addEventListener('orientationchange', reset);
     document.addEventListener('visibilitychange', reset);
     return () => {
       window.removeEventListener('blur', reset);
+      window.removeEventListener('orientationchange', reset);
       document.removeEventListener('visibilitychange', reset);
-      steering.cancel();
+      reset();
     };
   }, [disabled, steering]);
 
   function move(event: PointerEvent<HTMLDivElement>) {
-    const current = gesture.current;
-    if (disabled || !current || current.id !== event.pointerId) return;
-    const x = event.clientX - current.x, y = event.clientY - current.y;
-    const distance = Math.hypot(x, y);
-    const scale = distance > 32 ? 32 / distance : 1;
-    moveKnob(x * scale, y * scale);
-    if (distance < (current.steered ? 9 : 15)) {
-      current.reversing = false;
-      if (current.steered) {
+    const g = gesture.current;
+    if (disabled || !g || g.id !== event.pointerId) return;
+    const { drag } = g;
+    const wasReversing = drag.reversing, wasActive = drag.active;
+    drag.sample(event.clientX - g.x, event.clientY - g.y);
+    draw(g);
+    if (drag.reversing) {
+      if (!wasReversing) {
         steering.cancel();
-        steer(1);
+        turnBack();
       }
-      return;
-    }
-    current.steered = true;
-    const angle = Math.atan2(x, -y);
-    if (Math.abs(angle) > (current.reversing ? 2.32 : 2.6)) {
+    } else if (drag.active) {
+      steering.move(drag.angle);
+      steer(drag.lane);
+    } else if (wasActive) {
       steering.cancel();
-      if (!current.reversing) turnBack();
-      current.reversing = true;
-    } else {
-      current.reversing = false;
-      steering.move(angle);
-      const lateral = Math.sin(angle);
-      if (Math.abs(lateral) > .54) steer(lateral < 0 ? 0 : 2);
-      else if (Math.abs(lateral) < .32) steer(1);
+      steer(1);
     }
+  }
+
+  function start(event: PointerEvent<HTMLDivElement>) {
+    if (disabled || gesture.current || event.button !== 0) return;
+    event.preventDefault();
+    cancelAnimationFrame(frame.current);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const cx = rect.left + rect.width/2, cy = rect.top + rect.height/2;
+    const dx = event.clientX-cx, dy = event.clientY-cy;
+    const distance = Math.hypot(dx, dy);
+    // Grab anywhere on the cap or just outside the ring to float the
+    // origin under the thumb. A direct press on the rim still steers.
+    const floating = distance <= rect.width*stick.grip || distance > rect.width/2;
+    const offsetX = floating ? dx : 0, offsetY = floating ? dy : 0;
+    gesture.current = {
+      id: event.pointerId, start: event.timeStamp, x: cx+offsetX, y: cy+offsetY,
+      offsetX, offsetY, drag: new StickDrag(rect.width*stick.travel),
+    };
+    steering.touching = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    move(event);
+  }
+
+  function end(event: PointerEvent<HTMLDivElement>) {
+    const g = gesture.current;
+    if (!g || g.id !== event.pointerId || disabled) return;
+    // A WebView may deliver the entire flick as a down/up pair.
+    move(event);
+    gesture.current = undefined;
+    steering.touching = false;
+    if (g.drag.tapped(event.timeStamp-g.start)) jump();
+    else if (g.drag.active) steering.release(performance.now());
+
+    // Return only the visual stick. Input is free for another drag immediately.
+    const at = performance.now();
+    function settle(now: number) {
+      const t = Math.max(0, now-at)/stick.returnMS;
+      if (t >= 1) return draw();
+      draw(g, (1-t)**3);
+      frame.current = requestAnimationFrame(settle);
+    }
+    frame.current = requestAnimationFrame(settle);
+  }
+
+  function cancel(event: PointerEvent<HTMLDivElement>) {
+    if (gesture.current?.id === event.pointerId) reset();
   }
 
   return <div className="telegram-joystick" role="group" tabIndex={disabled ? -1 : 0}
     aria-label={duel ? "Joystick. Pull down to slide. Tap to jump." : "Joystick. Hold toward a street to steer. Pull down to turn back. Tap the center to jump."}
-    aria-disabled={disabled}
-    onPointerDown={event => {
-      if (disabled || gesture.current || event.button !== 0) return;
-      event.preventDefault();
-      const rect = event.currentTarget.getBoundingClientRect();
-      gesture.current = { id: event.pointerId, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, steered: false, reversing: false };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      move(event);
-    }}
-    onPointerMove={move}
-    onPointerUp={event => {
-      const current = gesture.current;
-      if (!current || current.id !== event.pointerId || disabled) return;
-      if (!current.steered) jump();
-      else steering.release(performance.now());
-      gesture.current = undefined;
-      moveKnob(0, 0);
-    }}
-    onPointerCancel={event => { if (gesture.current?.id === event.pointerId) reset(); }}
-    onLostPointerCapture={event => {
-      if (gesture.current?.id === event.pointerId) reset();
-    }}>
-    <ArrowUp className="telegram-stick-up" size={18} aria-hidden="true" />
-    <ArrowLeft className="telegram-stick-left" size={18} aria-hidden="true" />
-    <ArrowRight className="telegram-stick-right" size={18} aria-hidden="true" />
-    <ArrowDown className="telegram-stick-down" size={18} aria-hidden="true" />
-    <span ref={knob} className="telegram-stick-knob" />
+    aria-disabled={disabled} onContextMenu={e => e.preventDefault()}
+    onPointerDown={start} onPointerMove={move} onPointerUp={end}
+    onPointerCancel={cancel} onLostPointerCapture={cancel}>
+    <span ref={dial} className="telegram-stick-dial" aria-hidden="true">
+      <svg viewBox="0 0 100 100" fill="none">
+        <circle cx="50" cy="50" r="48" stroke="#ffe2a2" strokeOpacity=".72"/>
+        <circle cx="50" cy="50" r="44" stroke="#e4f9ff" strokeOpacity=".46" strokeWidth="2.5" pathLength="64" strokeDasharray=".25 3.75"/>
+        {[0,90,180,270].map(angle => <path key={angle} transform={`rotate(${angle} 50 50)`} d="M44 13L50 7L56 13L50 11Z" fill="#fff4cf"/>)}
+      </svg>
+      <span ref={compass} className="telegram-stick-compass" />
+      <span ref={knob} className="telegram-stick-knob" />
+    </span>
   </div>;
 }
